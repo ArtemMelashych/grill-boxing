@@ -108,7 +108,7 @@ function pause(){
  prior=phase;phase='pause';held.clear();quiet();stopVoice();
  menu('РАУНД '+round+' / 3','ПАУЗА','Продолжить бой с того же момента','ПРОДОЛЖИТЬ　▶')
 }
-function sound(){soundOn=!soundOn;if(!soundOn){quiet();stopVoice()}if(master)master.gain.value=soundOn?.59:0;$('#sound').textContent=soundOn?'Звук вкл':'Без звука'}
+function sound(){soundOn=!soundOn;if(!soundOn){quiet();stopVoice()}if(master)master.gain.value=soundOn?.59:0;$('#sound').classList.toggle('off',!soundOn);$('#sound').textContent=soundOn?'Звук вкл':'Без звука'}
 function full(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()?.catch(()=>{})}
 go.onclick=start;$('#sound').onclick=sound;$('#pause').onclick=pause;$('#full').onclick=full;
 function bind(e){
@@ -239,14 +239,17 @@ function tick(){
  }
 }
 function resize(){
- camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();view.setPixelRatio(Math.min(devicePixelRatio,1.55,Math.sqrt(2350000/(innerWidth*innerHeight))));view.setSize(innerWidth,innerHeight,false)
+ const w=view.domElement.clientWidth,h=view.domElement.clientHeight;
+ camera.aspect=w/h;camera.updateProjectionMatrix();view.setPixelRatio(Math.min(devicePixelRatio,touchMode?1.5:1.55,Math.sqrt((touchMode?1120000:2350000)/(w*h))));view.setSize(w,h,false)
 }
 window.onresize=resize;resize();restore();
 menu('ДВА ИГРОКА　·　3 РАУНДА ПО 60 СЕКУНД','ГРИЛЬ<br><em>БОКС</em>','Выбор бойцов　 A D　 /　 ← →','НАЧАТЬ БОЙ　↵');
+initTouch();resize();
 $('#load').hidden=true;
 function frame(stamp,delta){
  const dt=Math.min(.1,delta/1000);elapsed+=dt*(phase==='ko'&&wait<.66?.66:1);
  while(elapsed>=DT){tick();elapsed-=DT}
+ touchPhase();
  for(let i=0;i<2;i++){
   const a=pair[i],v=ui[i];v.querySelector('.health i').style.width=a.hp+'%';
   v.querySelector('.energy i').style.width=a.energy+'%';

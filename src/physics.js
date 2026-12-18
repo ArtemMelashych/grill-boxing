@@ -17,7 +17,8 @@ function moveBoxer(a,b,held,dt,now){
  for(const n of ['stun','broken','regen','hit'])a[n]=Math.max(0,a[n]-dt);
  if(a.attack){a.attack.t+=dt;if(a.attack.t>=fists[a.attack.hand].end)a.attack=null}
  if(a.queue&&now>a.queue.until)a.queue=null;
- const blocking=get(6)&&!a.attack&&!a.stun&&!a.broken;
+ const pad=held.pads?.[a.i];
+ const blocking=(get(6)||pad?.block)&&!a.attack&&!a.stun&&!a.broken;
  a.held=blocking?a.held+dt:0;
  a.guard=sat(a.guard+dt*(blocking?9:-9));
  const L=Math.max(.001,dist(a,b));
@@ -38,6 +39,7 @@ function moveBoxer(a,b,held,dt,now){
  }
  if(!a.regen&&!a.attack)a.energy=Math.min(100,a.energy+dt*(blocking?12:20));
  let x=(a.i?-1:1)*(get(3)-get(2)),z=get(1)-get(0);
+ if(pad&&(pad.x||pad.z)){x=pad.x;z=pad.z}
  let speed=(a.attack?1.12:blocking?1.46:3.26)*(a.stun?0:1)*(.73+.27*sat(a.energy/28))/Math.max(1,Math.hypot(x,z));
  const planted=a.active<0?1:.86+.14*Math.cos(a.stepT*PI*2);
  const change=(x||z?15:19)*dt*(a.stun?.31:1)*planted;
