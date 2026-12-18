@@ -2,8 +2,12 @@
 const DT=1/120,X=4.05,Z=1.94,PI=Math.PI;
 const sat=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const ease=x=>sat(x)**2*(3-2*sat(x));
-const controls=[['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyR'],['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Comma','Period','Slash']];
-const fists=[{start:.106,land:.215,end:.427,range:1.415,cost:12,power:8.7},{start:.185,land:.329,end:.657,range:1.495,cost:22,power:14.8}];
+const controls=[['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyR','KeyZ'],['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Comma','Period','Slash','Quote']];
+const fists=[
+ {start:.064,land:.205,end:.427,range:1.51,cost:12,power:8.7},
+ {start:.162,land:.352,end:.674,range:1.389,cost:22,power:14.8},
+ {start:.176,land:.324,end:.729,range:1.115,cost:25,power:16.5}
+];
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const point=(x,y,z)=>({x,y,z});
 function fighter(i,old){
@@ -25,14 +29,18 @@ function moveBoxer(a,b,held,dt,now){
  if(!a.attack||a.attack.t<fists[a.attack.hand].start*.58||a.attack.t>fists[a.attack.hand].land+.055){
   const target=Math.atan2(b.x-a.x,b.z-a.z),yaw=Math.atan2(a.dx,a.dz);
   const delta=Math.atan2(Math.sin(target-yaw),Math.cos(target-yaw));
-  const next=yaw+sat(delta,-10*dt,10*dt);
+  // An attacker can lead a turn. A stationary guard must first pivot its feet.
+  const steering=a.queue||a.attack||a.gait>.45;
+  const rate=steering?10:a.stun?1.1:blocking?1.55:3.1;
+  const next=yaw+sat(delta*(1-Math.exp(-dt*(steering?23:blocking?1.43:2.55))),-rate*dt,rate*dt);
   a.dx=Math.sin(next);a.dz=Math.cos(next);
  }
  if(Math.abs(b.x-a.x)>.17)a.s=Math.sign(b.x-a.x);
  if(a.queue&&!a.attack&&!blocking&&!a.stun&&a.guard<.2){
   const hand=a.queue.hand,def=fists[hand];
   if(a.energy>=def.cost){
-   a.attack={hand,t:0,done:false,drive:sat((a.vx*a.dx+a.vz*a.dz)*.11,-.13,.19),fatigue:a.energy};
+   a.attack={hand,t:0,done:false,drive:sat((a.vx*a.dx+a.vz*a.dz)*.11,-.13,.19),fatigue:a.energy,
+    arc:Math.max(.92,Math.min(def.range,L-.31))};
    a.energy-=def.cost;a.regen=.44;
   }
   a.queue=null;
@@ -48,7 +56,7 @@ function moveBoxer(a,b,held,dt,now){
  if(a.attack){
   let {t,hand}=a.attack,def=fists[hand];
   if(t>=def.start&&t<def.start+dt&&L>1.45){
-   const impulse=(hand?1.85:1.15)*sat((L-1.45)/.36);a.vx+=a.dx*impulse;a.vz+=a.dz*impulse
+   const impulse=[1.15,1.35,.72][hand]*sat((L-1.45)/.36);a.vx+=a.dx*impulse;a.vz+=a.dz*impulse
   }
  }
  a.x+=a.vx*dt;a.z+=a.vz*dt;
@@ -110,32 +118,53 @@ function pose(a,time){
   const peak=Math.max(.16,ease((u-def.start)/(def.land-def.start)));
   ext=peak*(1-ease((t-u)/(def.end-u)));
  }
- const wind=t<def.start?ease(t/def.start):1-ease((t-def.start)/.09);
- const flex=.027*Math.sin(time*5+a.i*2)+.042*a.gait*Math.cos(a.walk)-a.guard*.098-.065*wind-.24*Math.max(...a.feet.map(f=>f.up));
+ const upper=h===2,hook=h===1;
+ const wind=t<def.start?ease(t/def.start):1-ease((t-def.start)/.11);
+ const flex=.027*Math.sin(time*5+a.i*2)+.042*a.gait*Math.cos(a.walk)-a.guard*.098-(upper?.165:hook?.053:.018)*wind+(upper?.105*ext:0)-.24*Math.max(...a.feet.map(f=>f.up));
  const dodge=ease(a.guard)*.322;
  const reach=.068+ext*(h?.228:.148)-wind*.117-a.lean-dodge;
  a.y=.81+flex;a.bend=reach;a.ext=ext;a.wind=wind;
  const drop=a.drop||0;
  a.head=point(a.x+a.dx*reach,1.97+flex-.41*reach*reach-drop,a.z+a.dz*reach);
  a.fists=[0,1].map(i=>{
-  const side=i?1:-1,active=a.attack&&h===i;
+  const side=i?1:-1,active=a.attack&&Number(h!==0)===i;
   const e=active?ext:0;
   let front=.555-.14*side*(1-a.guard)+.025*a.guard-dodge*.81+(active?-wind*.149:0)-a.lean*.69;
   let cross=side*(.418-.224*a.guard)+.038*Math.sin(time*4+a.i);
   const height=1.54-.121*side*(1-a.guard)+flex+.51*a.guard+.024*Math.cos(time*7+i)-drop;
-  front=lerp(front,def.range,e);cross=lerp(cross,side*.075,e)+side*(i?.105:.026)*Math.sin(PI*e);
-  return point(a.x+front*a.dx-cross*a.dz,lerp(height,2.025+flex-(a.aimDrop||0),e),a.z+front*a.dz+cross*a.dx)
+  let y=height;
+  if(active){
+   const target=2.015-(a.aimDrop||0);
+   if(hook){
+    // Swing the bent arm out and around, then bring the glove across the cheek.
+    const arc=Math.sin(PI*e)*(1-ease((t-(a.attack.contact??def.land))/.135));
+    front=lerp(front,a.attack.arc,e)+.235*arc;
+    cross=lerp(cross+.18*wind,.055,e)+.46*arc;
+    y=lerp(height+.35*wind,target,e)+.145*arc
+   }else if(upper){
+    front=lerp(front,a.attack.arc,1-(1-e)**2);
+    cross=lerp(cross,.043,e);
+    y=lerp(height-.23*wind,target+.22,e*e)-.16*Math.sin(PI*e)
+   }else{
+    front=lerp(.695,def.range,e);cross=lerp(-.418,0,e);
+    y=lerp(1.661-drop,target,e)
+   }
+  }
+  return point(a.x+front*a.dx-cross*a.dz,y,a.z+front*a.dz+cross*a.dx)
  })
 }
 function touch(a,b){
  const s=a.attack;if(!s||s.done)return;
  const d=fists[s.hand];if(s.t<d.start||s.t>d.land+.017)return;
- const p=a.fists[s.hand],q=b.head;
+ const p=a.fists[s.hand?1:0],q=b.head;
  const D=Math.hypot(q.x-p.x,q.z-p.z,q.y-p.y);
- const block=b.guard>.67&&!b.broken&&b.fists.some(g=>Math.hypot(g.x-p.x,g.y-p.y,g.z-p.z)<.472);
+ const alignment=((a.x-b.x)*b.dx+(a.z-b.z)*b.dz)/dist(a,b);
+ const flank=s.hand===1&&alignment<.82;
+ const block=b.guard>.67&&!b.broken&&!flank&&alignment>.32&&b.fists.some(g=>Math.hypot(g.x-p.x,g.y-p.y,g.z-p.z)<.49);
+ if(s.hand===2&&p.y<q.y-.41)return;
  if(!block&&D>.647)return;
  s.done=true;s.contact=s.t;
- return {a,b,s,d,block,p:{...p},counter:b.attack&&!b.attack.done}
+ return {a,b,s,d,block,flank,p:{...p},counter:b.attack&&!b.attack.done}
 }
 // Arcade launch impulse, followed by ballistic motion in metres and seconds.
 const rails={x:4.66,z:2.57},outsideFloor=-.66;
@@ -172,28 +201,30 @@ function flyOut(a,dt,emit){
   v.lift=outsideFloor;v.y=v.y<-.9?-v.y*.24:0
  }
 }
-function resolve({a,b,s,d,block,p,counter},time,emit){
- const hard=s.hand,parry=block&&b.held<.21;
+function resolve({a,b,s,d,block,p,counter,flank},time,emit){
+ const hard=Number(s.hand!==0),upper=s.hand===2,parry=block&&b.held<.21;
  const closing=(a.vx-b.vx)*a.dx+(a.vz-b.vz)*a.dz;
- let impulse=(block?.88:hard?3.5:2.17)*sat(1+.058*closing,.8,1.26);
+ let impulse=(block?.88:upper?2.45:hard?3.5:2.17)*sat(1+.058*closing,.8,1.26);
  if(block){
   b.blocks++;b.energy=Math.max(0,b.energy-(parry?2:hard?8:4));b.regen=.32;
   if(b.energy===0){b.guard=0;b.broken=.92;b.stun=.43}
   if(parry){a.stun=.235;a.vx-=a.dx*.68;a.vz-=a.dz*.68}
   emit('block',b,p,parry)
  }else{
-  const power=d.power*(1+s.drive)*(counter?1.18:1)*(.82+.18*sat(s.fatigue/50));
+  const power=d.power*(1+s.drive)*(counter?1.18:1)*(flank?1.14:1)*(.82+.18*sat(s.fatigue/50));
   b.hp=Math.max(0,b.hp-power);
   if(!b.hp){
    b.launch=launchKO(a,b,power,hard);
+   if(upper)b.launch.y+=.56;
   }
   b.hit=.17;b.received++;b.damage[hard]+=(hard?1.32:1);b.stun=hard?.233:.142;
-  b.hurtAt=time;b.hurtHand=hard;
-  b.tiltV=(hard?4:2.65)*(hard?1:-1);b.attack=null;
+  b.hurtAt=time;b.hurtHand=hard;b.strike=s.hand;b.flank=flank;
+  b.tiltV=upper?.7:hard?5.8:-2.65;b.attack=null;
   a.combo=time-a.lastHit<1.13?a.combo+1:1;a.lastHit=time;
   a.score+=power;emit('hit',b,p,hard)
  }
- b.leanV+=impulse*1.42;b.vx+=a.dx*impulse;b.vz+=a.dz*impulse;
+ const sweep=!block&&s.hand===1?impulse*.44:0;
+ b.leanV+=impulse*(upper?2.18:1.42);b.vx+=a.dx*impulse+a.dz*sweep;b.vz+=a.dz*impulse-a.dx*sweep;
  a.vx-=a.dx*.33;a.vz-=a.dz*.33
 }
 function simulate(pair,keys,time,dt,emit){

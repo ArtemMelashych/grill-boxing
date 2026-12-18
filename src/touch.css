@@ -29,7 +29,8 @@ body.mobile{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:non
 .stick span{border-radius:50%;width:48%;height:48%;display:grid;place-items:center;background:linear-gradient(#fff4,transparent 55%,#0004),var(--team);box-shadow:0 3px 8px #0008,inset 0 0 0 1px #fff8;z-index:1;pointer-events:none}
 .hits{display:grid;grid-template-columns:repeat(2,var(--hit));gap:7px}
 .hits button{padding:0;width:var(--hit);height:var(--hit);background:linear-gradient(#ffffff25,#0002),var(--team);font-size:19px}
-.hits button:last-child{grid-column:span 2;width:100%;height:calc(var(--hit)*.86);border-radius:30px;font-size:14px;background:#10152bd9}
+.hits button:nth-child(3){border-color:#ffdc78;color:#ffed9d}
+.hits button:last-child{font-size:clamp(10px,1.45vw,14px);background:#10152bd9}
 .hits button.pressed,.stick.pressed span{filter:brightness(1.38);box-shadow:0 0 14px var(--edge)}
 .hits button.pressed{transform:scale(.92)}
 @media(orientation:landscape) and (max-height:520px){
@@ -46,7 +47,7 @@ body.mobile{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:non
 @media(orientation:portrait){
  body.mobile{--joy:clamp(90px,28vw,148px);--hit:clamp(42px,12.4vw,70px)}
  .mobile #screen{height:54%;top:9%}
- .mobile.playing:after{content:'Л — левой    ·    П — правой';position:fixed;top:64%;width:100%;text-align:center;pointer-events:none;color:#fcefd7;font-size:12px}
+ .mobile.playing:after{content:'Л — прямой  ·  П — хук  ·  А — апперкот';position:fixed;top:59%;width:100%;text-align:center;pointer-events:none;color:#fcefd7;font-size:12px}
  .mobile #shade{background:linear-gradient(#060c1f99,transparent 30%,transparent 50%,#060819de 68%,#080b1b)}
  .mobile header{grid-template-columns:1fr 64px 1fr;gap:5px}
  .mobile .name{font-size:clamp(12px,3.8vw,22px);gap:4px}
@@ -57,9 +58,9 @@ body.mobile{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:non
  .mobile #go{margin-top:2px;padding:10px 20px}
  .mobile.playing .touchPad{flex-direction:column;gap:12px;width:45%;bottom:calc(var(--base) + 44px)}
  .mobile #player1{flex-direction:column}
- .mobile .hits{grid-template-columns:repeat(3,var(--hit));gap:5px}
+ .mobile .hits{grid-template-columns:repeat(2,var(--hit));gap:5px}
  .mobile .hits button:last-child{grid-column:auto;width:var(--hit);height:var(--hit);font-size:11px}
- .mobile #status{bottom:auto;top:57%}
+ .mobile #status{bottom:auto;top:54%}
  .mobile #note{top:18%}
  .mobile #clock span{font-size:8px}
 }

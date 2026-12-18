@@ -16,6 +16,23 @@ for(let h=0;h<2;h++){
 }
 assert.equal(attack(2.14,1),'hit');
 assert.equal(attack(2.14,1,false,true),'');
+assert.equal(attack(1.55,2),'hit');
+assert.equal(attack(1.55,2,true),'block');
+assert.equal(attack(2.05,2),'');
+for(const side of ['KeyW','KeyS']){
+ const a=fighter(0),b=fighter(1);
+ a.x=-1.52;b.x=0;
+ for(let n=0;n<160;n++){
+  const keys=new Set(['Slash']);
+  if(n<64)keys.add(side);
+  if(n>15&&n<90)keys.add('KeyD');
+  if(n===90)a.queue={hand:1,until:2};
+  simulate([a,b],keys,n*DT,DT,()=>{});
+ }
+ assert.equal(b.flank,true);
+ assert.equal(b.received,1);
+ assert.equal(b.blocks,0);
+}
 for(const h of [0,1]){
  const pair=[fighter(0),fighter(1)],keys=new Set(['Slash']);
  let count=0;

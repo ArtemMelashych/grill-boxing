@@ -12,7 +12,7 @@ function releaseTouch(id){
  if(j===-1){
   padsTouch[i].x=padsTouch[i].z=0;
   el.firstElementChild.style.transform=''
- }else if(j===2)padsTouch[i].block=false;
+ }else if(j===3)padsTouch[i].block=false;
 }
 function dragStick(e){
  const input=fingers.get(e.pointerId);
@@ -33,7 +33,7 @@ function initTouch(){
   const pad=document.createElement('section');
   pad.className='touchPad';pad.id='player'+i;
   pad.setAttribute('aria-label','Игрок '+(i+1));
-  pad.innerHTML='<div class="stick" aria-label="Движение"><span>P'+(i+1)+'</span></div><div class="hits"><button aria-label="Левый удар">Л</button><button aria-label="Правый удар">П</button><button>Блок</button></div>';
+  pad.innerHTML='<div class="stick" aria-label="Движение"><span>P'+(i+1)+'</span></div><div class="hits"><button aria-label="Левый прямой">Л</button><button aria-label="Правый хук">П</button><button aria-label="Апперкот">А</button><button>Блок</button></div>';
   document.body.append(pad);
   padsTouch.push({x:0,z:0,block:false});
   pad.addEventListener('contextmenu',e=>e.preventDefault());
@@ -46,7 +46,7 @@ function initTouch(){
     fingers.set(e.pointerId,{el,i,j,rect:el.getBoundingClientRect()});
     el.classList.add('pressed');
     if(j===-1)dragStick(e);
-    else if(j===2)padsTouch[i].block=true;
+    else if(j===3)padsTouch[i].block=true;
     else if(phase==='fight')pair[i].queue={hand:j,until:now+.18}
    });
    el.addEventListener('pointermove',dragStick);

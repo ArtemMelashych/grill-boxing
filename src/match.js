@@ -1,9 +1,9 @@
-const pads=[['W','S','A','D','Q','E','R'],['↑','↓','→','←','<','>','/']],labels=['ГОРЧИЦА','КЕТЧУП'];
+const pads=[['W','S','A','D','Q','E','R','Я'],['↑','↓','→','←','<','>','/','Э']],labels=['ГОРЧИЦА','КЕТЧУП'];
 const ui=[...document.querySelectorAll('.box')];
 ui.forEach((v,i)=>{
  v.innerHTML='<div class="name"><small>P'+(i+1)+'</small>'+labels[i]+'</div><div class="health"><i></i></div><div class="energy"><i></i></div><div class="points"><b></b><b></b><b></b><span></span></div>';
  const h=pads[i],pad=document.createElement('div');pad.className='pad';
- for(const [keys,action] of [[[h[0],h[1]],'По рингу'],[i?[h[3],h[2]]:[h[2],h[3]],'Влево / вправо'],[[h[4]],'Левой'],[[h[5]],'Правой'],[[h[6]],'Блок']])
+ for(const [keys,action] of [[[h[0],h[1]],'По рингу'],[i?[h[3],h[2]]:[h[2],h[3]],'Влево / вправо'],[[h[4]],'Прямой'],[[h[5]],'Хук'],[[h[7]],'Апперкот'],[[h[6]],'Блок']])
   pad.innerHTML+='<div>'+keys.map(k=>'<kbd>'+k+'</kbd>').join('')+'<label>'+action+'</label></div>';
  $('footer').appendChild(pad)
 });
@@ -112,6 +112,8 @@ function sound(){soundOn=!soundOn;if(!soundOn){quiet();stopVoice()}if(master)mas
 function full(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()?.catch(()=>{})}
 go.onclick=start;$('#sound').onclick=sound;$('#pause').onclick=pause;$('#full').onclick=full;
 function bind(e){
+ if(e.key==='я'||e.key==='Я')return 'KeyZ';
+ if(e.key==='э'||e.key==='Э')return 'Quote';
  if(e.code==='Slash'||e.code==='NumpadDivide')return 'Slash';
  if(e.code==='IntlBackslash')return e.shiftKey?'Period':'Comma';
  return ({'<':'Comma','>':'Period','/':'Slash',',':'Comma','.':'Period','NumpadDivide':'Slash'})[e.key]||e.code
@@ -136,8 +138,8 @@ function pressKey(e){
  if(phase!=='fight'&&phase!=='count')return;
  held.add(k);
  if(phase==='fight')for(let i=0;i<2;i++){
-  const hand=controls[i].indexOf(k)-4;
-  if(hand===0||hand===1)pair[i].queue={hand,until:now+.18}
+  const index=controls[i].indexOf(k);
+  if([4,5,7].includes(index))pair[i].queue={hand:index===7?2:index-4,until:now+.18}
  }
 }
 function releaseKey(e){if(processed.has(e))return;processed.add(e);held.delete(bind(e));held.delete(e.code)}
@@ -156,7 +158,8 @@ function event(type,b,p,hard){
  note(0,hard?2200:3600,.154,.75,0,pan);note(hard?132:181,43,.245,.47,0,pan);
  note(0,940,.29,.26,.038,pan);
  const winner=pair[1-b.i];
- status.textContent=winner.combo>1?labels[winner.i]+'　× '+winner.combo:hard?'МОЩНЫЙ ПРАВЫЙ':'ЛЕВЫЙ ДЖЕБ';notice=.53
+ const move=b.flank?'ХУК СБОКУ':['ЛЕВЫЙ ПРЯМОЙ','ПРАВЫЙ ХУК','АППЕРКОТ'][b.strike];
+ status.textContent=move+(winner.combo>1?'　× '+winner.combo:'');notice=.59
 }
 function result(idx,ko=false){
  callFight(idx<0?'draw':'win'+idx,true,.39);

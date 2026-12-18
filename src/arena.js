@@ -248,7 +248,8 @@ function drawFighter(a,now,dt){
  const lift=flight?.lift||0;
  const ground=flight?.cleared?outsideFloor:0;
  const face=Math.atan2(a.dx,a.dz),intro=phase==='intro';
- const turn=(a.attack?.hand?1:-1)*(.33*a.ext-.18*a.wind);
+ const hook=a.attack?.hand===1,upper=a.attack?.hand===2;
+ const turn=hook?.65*a.ext-.37*a.wind:upper?.37*a.ext-.24*a.wind:-.25*a.ext+.055*a.wind;
  const angle=face-a.dx*(intro?.89:.48)+.062*a.gait*Math.sin(a.walk)+a.tilt+turn;
  const spud=types[a.i]===3;
  const hipYaw=face-(spud?.23:.68)+turn*.55+.08*a.gait*Math.sin(a.walk+.6);
@@ -286,6 +287,7 @@ function drawFighter(a,now,dt){
  m.ribbon.rotation.y=.24*Math.sin(now*6)+.22*(a.vx*a.dz-a.vz*a.dx);
  m.head.rotation.y=.09*a.dx-.16*turn;
  m.head.rotation.x=.011*Math.sin(now*5)-.013*wince;
+ if(a.strike===2&&!fall)m.body.rotateX(-.235*pain);
  m.head.rotation.z=a.s*a.hit*.57+.038*Math.sin(now*4)+a.tilt*.29;
  m.stars.visible=fall>.5||a.broken>0;
  m.stars.position.set(a.x-sideways*1.57,fall>.5?1.18+Math.cos(fall*1.55)*1.78:3.13,a.z+depthFall*1.57);m.stars.rotation.y=now*4;
@@ -327,9 +329,11 @@ function drawFighter(a,now,dt){
   const ankle=foot.clone().add(V(0,.255,-.035).applyQuaternion(leg.shoe.quaternion));
   const knee=hip.clone().lerp(ankle,.53).add(V(a.dx*.115*(1-fall),.028,a.dz*.115*(1-fall)));
   leg.skin.deform(hip,hip.clone().lerp(knee,.38),knee,ankle,spud?1.08:1);
-  const arm=m.arms[j],p=a.fists[j],active=a.attack?.hand===j;
+  const arm=m.arms[j],p=a.fists[j],active=!!a.attack&&Number(a.attack.hand!==0)===j;
   const width=spud?.538:.418;
-  const shoulder=V(a.x-a.dz*s*width+a.dx*a.bend*.48,a.y+.56+(active?.19*a.ext:0),a.z+a.dx*s*width+a.dz*a.bend*.48);
+  const liftArm=active&&hook?sat(a.wind*.75+a.ext):0;
+  const twist=turn*s*width;
+  const shoulder=V(a.x-a.dz*s*width*Math.cos(turn)+a.dx*(a.bend*.48+twist),a.y+.56+(active?.19*a.ext:0)+liftArm*.16,a.z+a.dx*s*width*Math.cos(turn)+a.dz*(a.bend*.48+twist));
   shoulder.lerp(V(a.x-sideways*.59+s*depthFall*.278,.54,a.z+depthFall*.59+s*sideways*.278),fall);
   shoulder.y+=lift;
   const glove=V(p.x,p.y,p.z).lerp(V(sat(a.x-sideways*(j?.32:1.04)+s*depthFall*.66,-4.37,4.37),.231,sat(a.z+depthFall*(j?.32:1.04)+s*sideways*.69,-2.32,2.32)),fall);
@@ -342,6 +346,8 @@ function drawFighter(a,now,dt){
   const wrist=glove.clone().addScaledVector(axis,-.216);
   const center=shoulder.clone().lerp(wrist,.49);
   const pole=V(-a.dz*s*.76-a.dx*.48,-1,a.dx*s*.76-a.dz*.48);
+  if(liftArm)pole.lerp(V(-a.dz,.22,a.dx),liftArm);
+  if(active&&upper)pole.lerp(V(-a.dx*.27,-1,-a.dz*.27),sat(a.wind+a.ext));
   pole.addScaledVector(axis,-pole.dot(axis)).normalize();
   const bend=Math.sqrt(Math.max(.003,.506**2-shoulder.distanceToSquared(wrist)*.25));
   center.addScaledVector(pole,bend*(1-fall));center.y=Math.max(ground+.126,center.y);
@@ -354,7 +360,7 @@ function drawFighter(a,now,dt){
   arm.skin.deform(base,joint,center,cuff,spud?1.16:1);
   if(spud)moveTuft(m,j,a,shoulder,center,dt);
   arm.mitt.quaternion.setFromUnitVectors(V(0,0,1),aim);
-  arm.mitt.rotateZ(s*.54);arm.mitt.scale.setScalar(1.09+(active?a.ext*.05:0))
+  arm.mitt.rotateZ(s*.54+(active&&upper?-1.42*a.ext:liftArm*.62));arm.mitt.scale.setScalar(1.09+(active?a.ext*.05:0))
  }
 }
 const drops=[],blink=new T.MeshBasicMaterial({color:0xffffff}),splash=new T.MeshBasicMaterial({color:0xc9f5ff,transparent:true,opacity:.94});
