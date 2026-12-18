@@ -51,7 +51,7 @@ function santa(p){
  return beard
 }
 function reindeer(p){
- const horn=mat(0x935026,0,13),red=mat(0xea0918,0,90);
+ const horn=mat(0x935026,0,13);
  band(p,mat(0x9b2516),1.547,.47,.036);
  for(let s of [-1,1]){
   const branch=group(p,s*.29,1.60,0);
@@ -66,6 +66,4 @@ function reindeer(p){
   ell(branch,0x985424,s*.194,.045,0,.165,.073,.085).rotation.z=s*.47;
   ell(branch,0xe9a17f,s*.192,.043,.058,.118,.043,.041).rotation.z=s*.47
  }
- ell(p,red,0,1.026,.528,.116,.106,.112);
- ell(p,0xffeee6,-.031,1.068,.625,.022,.015,.008)
 }

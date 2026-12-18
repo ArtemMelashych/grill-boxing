@@ -164,6 +164,13 @@ function boxer(i){
  ell(mouth,0x531217,0,0,0,.19,.081,.028);
  const teeth=ell(mouth,eyes,0,.021,.014,.163,.043,.025);
  const tongue=ell(mouth,0xd55958,0,-.039,.016,.083,.02,.018);
+ const nose=group(head,0,1.02,.445),noses=[
+  ell(nose,skin,0,0,.018,.078,.066,.07),
+  ell(nose,0x3f7a1d,0,0,.025,.07,.082,.07),
+  ell(nose,mat(0xea0918,0,90),0,.006,.083,.116,.106,.112),
+  ell(nose,0xb27436,0,-.002,.02,.107,.081,.084)];
+ ell(noses[2],0xffeee6,-.27,.4,.85,.19,.14,.07);
+ noses.forEach((n,j)=>n.visible=!j);nose.position.z=.43;
  const bruises=[],cuts=[];
  for(const s of [-1,1]){
   const e=group(head,s*.161,1.17,.392);e.rotation.y=s*.29;
@@ -240,7 +247,7 @@ function boxer(i){
   v.castShadow=v.castShadow||g.boundingSphere.radius*Math.max(v.scale.x,v.scale.y,v.scale.z)>.115
  });
  for(const part of [...feet,...arms])part.skin.surface(limb);
- return {...choice,knit,trunks,body,head,shorts,feet,arms,marks,pupils,ribbon,mouth,teeth,tongue,bruises,cuts,stars,sh:shadow(2.35,1.22,.71)}
+ return {...choice,knit,trunks,body,head,shorts,feet,arms,marks,pupils,ribbon,mouth,teeth,tongue,nose,noses,bruises,cuts,stars,sh:shadow(2.35,1.22,.71)}
 }
 const dolls=[boxer(0),boxer(1)];
 function drawFighter(a,now,dt){
@@ -258,7 +265,8 @@ function drawFighter(a,now,dt){
  const sideways=-(flight?.fx||0)*fall,depthFall=(flight?.fz||0)*fall;
  const lean=a.bend*(1-fall);
  m.body.position.copy(root);
- m.body.rotation.set(a.dz*lean*.84,angle,-a.dx*lean*.84,'ZXY');
+ const slipX=(a.slipX||0)*(1-fall),slipZ=(a.slipZ||0)*(1-fall);
+ m.body.rotation.set(a.dz*lean*.84+slipZ,angle,-a.dx*lean*.84-slipX,'ZXY');
  if(fall){
   const final=new T.Quaternion().setFromAxisAngle(V(flight.fz,0,-flight.fx),1.55)
     .multiply(new T.Quaternion().setFromAxisAngle(V(0,1,0),Math.atan2(-flight.fx,-flight.fz)+flight.spin*.32));
@@ -282,6 +290,10 @@ function drawFighter(a,now,dt){
   const jaw=sat(Math.sqrt(power/128)*6);
   m.mouth.scale.y=.57+1.66*jaw;m.teeth.position.y=.042;m.tongue.visible=true
  }
+ const talk=sat((m.mouth.scale.y-.88)/1.3),blinkNow=ease((Math.cos(now*2.33+a.i*2)-.982)/.018);
+ m.nose.position.y=(m.noseY??1.02)+.024*blinkNow+.016*pain-.022*talk;
+ m.nose.scale.set(1+.16*talk-.08*blinkNow+.2*pain,1-.12*talk+.22*blinkNow,1+.1*talk);
+ m.nose.rotation.z=.18*talk*Math.sin(now*23+a.i)+.12*pain*Math.sin(since*40);
  m.ribbon.rotation.x=.14*Math.sin(now*9)+a.gait*.39+.43*a.ext;
  m.beard.position.y=-.032*(m.mouth.scale.y-1);
  m.ribbon.rotation.y=.24*Math.sin(now*6)+.22*(a.vx*a.dz-a.vz*a.dx);
@@ -334,6 +346,7 @@ function drawFighter(a,now,dt){
   const liftArm=active&&hook?sat(a.wind*.75+a.ext):0;
   const twist=turn*s*width;
   const shoulder=V(a.x-a.dz*s*width*Math.cos(turn)+a.dx*(a.bend*.48+twist),a.y+.56+(active?.19*a.ext:0)+liftArm*.16,a.z+a.dx*s*width*Math.cos(turn)+a.dz*(a.bend*.48+twist));
+  shoulder.x+=.56*Math.sin(slipX);shoulder.z+=.56*Math.sin(slipZ);
   shoulder.lerp(V(a.x-sideways*.59+s*depthFall*.278,.54,a.z+depthFall*.59+s*sideways*.278),fall);
   shoulder.y+=lift;
   const glove=V(p.x,p.y,p.z).lerp(V(sat(a.x-sideways*(j?.32:1.04)+s*depthFall*.66,-4.37,4.37),.231,sat(a.z+depthFall*(j?.32:1.04)+s*sideways*.69,-2.32,2.32)),fall);

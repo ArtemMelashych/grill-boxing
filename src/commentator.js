@@ -1,7 +1,7 @@
 let commentaryOn=true,announcer=null,nextCall=0,lastAction=0,lastWord=0;
 const lastClip={},clips=new Map();
 let fighterVoice=null;
-const bags={sausage:[],swear:[]};
+const bags={},cursing=["sausage","pickle","squash","potato"];
 function stopVoice(){
  if(!fighterVoice)return;
  fighterVoice.gain.gain.setTargetAtTime(.0001,audio.currentTime,.009);
@@ -9,7 +9,7 @@ function stopVoice(){
 }
 function protest(b){
  if(!audio||!soundOn)return;
- const key=types[b.i]===0?'sausage':'swear',bag=bags[key];
+ const key=cursing[types[b.i]],bag=bags[key]??=[];
  if(fighterVoice&&audio.currentTime<fighterVoice.until-.21)return;
  quiet();stopVoice();
  if(!bag.length){
@@ -64,7 +64,7 @@ function clip(key,i){
 }
 function commentaryEvent(type,b,hard){
  lastAction=now;
- if(type==='hit'&&(hard||types[b.i]===0))protest(b);
+ if(type==='hit'&&(hard||Math.random()<.34))protest(b);
  if(!b.hp)return;
  if(type==='block')return callFight(b.broken?'broken':hard?'parry':'block');
  const a=pair[1-b.i];

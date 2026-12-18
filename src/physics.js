@@ -21,6 +21,8 @@ function moveBoxer(a,b,held,dt,now){
  for(const n of ['stun','broken','regen','hit'])a[n]=Math.max(0,a[n]-dt);
  if(a.attack){a.attack.t+=dt;if(a.attack.t>=fists[a.attack.hand].end)a.attack=null}
  if(a.queue&&now>a.queue.until)a.queue=null;
+ // Lost health slowly comes back after 3 s without taking any damage.
+ if(a.hp>0&&a.hp<100&&!a.launch&&now-(a.painAt??-9)>3)a.hp=Math.min(100,a.hp+.45*dt);
  const pad=held.pads?.[a.i];
  const blocking=(get(6)||pad?.block)&&!a.attack&&!a.stun&&!a.broken;
  a.held=blocking?a.held+dt:0;
@@ -60,6 +62,9 @@ function moveBoxer(a,b,held,dt,now){
   }
  }
  a.x+=a.vx*dt;a.z+=a.vz*dt;
+ // Guard plus a direction: slip the upper body that way (radians of lean).
+ const steer=Math.hypot(x,z),slip=blocking&&steer?.34/steer:0,follow=1-Math.exp(-dt*11);
+ a.slipX=lerp(a.slipX||0,x*slip,follow);a.slipZ=lerp(a.slipZ||0,z*slip,follow);
  a.leanV+=(-87*a.lean-12*a.leanV)*dt;a.lean+=a.leanV*dt;
  a.tiltV+=(-102*a.tilt-13*a.tiltV)*dt;a.tilt+=a.tiltV*dt;
  a.gait=lerp(a.gait,sat(Math.hypot(a.vx,a.vz)/2.45),dt*16);
@@ -125,7 +130,8 @@ function pose(a,time){
  const reach=.068+ext*(h?.228:.148)-wind*.117-a.lean-dodge;
  a.y=.81+flex;a.bend=reach;a.ext=ext;a.wind=wind;
  const drop=a.drop||0;
- a.head=point(a.x+a.dx*reach,1.97+flex-.41*reach*reach-drop,a.z+a.dz*reach);
+ const sx=Math.sin(a.slipX||0),sz=Math.sin(a.slipZ||0),sink=1.16*(2-Math.cos(a.slipX||0)-Math.cos(a.slipZ||0));
+ a.head=point(a.x+a.dx*reach+1.16*sx,1.97+flex-.41*reach*reach-drop-sink,a.z+a.dz*reach+1.16*sz);
  a.fists=[0,1].map(i=>{
   const side=i?1:-1,active=a.attack&&Number(h!==0)===i;
   const e=active?ext:0;
@@ -150,7 +156,7 @@ function pose(a,time){
     y=lerp(1.661-drop,target,e)
    }
   }
-  return point(a.x+front*a.dx-cross*a.dz,y,a.z+front*a.dz+cross*a.dx)
+  return point(a.x+front*a.dx-cross*a.dz+.9*sx,y-.75*sink,a.z+front*a.dz+cross*a.dx+.9*sz)
  })
 }
 function touch(a,b){
@@ -206,13 +212,15 @@ function resolve({a,b,s,d,block,p,counter,flank},time,emit){
  const closing=(a.vx-b.vx)*a.dx+(a.vz-b.vz)*a.dz;
  let impulse=(block?.88:upper?2.45:hard?3.5:2.17)*sat(1+.058*closing,.8,1.26);
  if(block){
+  // A blocked punch still chips a little health, but never knocks out.
+  if(!parry&&b.hp>1){b.hp=Math.max(1,b.hp-d.power*.07);b.painAt=time}
   b.blocks++;b.energy=Math.max(0,b.energy-(parry?2:hard?8:4));b.regen=.32;
   if(b.energy===0){b.guard=0;b.broken=.92;b.stun=.43}
   if(parry){a.stun=.235;a.vx-=a.dx*.68;a.vz-=a.dz*.68}
   emit('block',b,p,parry)
  }else{
   const power=d.power*(1+s.drive)*(counter?1.18:1)*(flank?1.14:1)*(.82+.18*sat(s.fatigue/50));
-  b.hp=Math.max(0,b.hp-power);
+  b.hp=Math.max(0,b.hp-power);b.painAt=time;
   if(!b.hp){
    b.launch=launchKO(a,b,power,hard);
    if(upper)b.launch.y+=.56;

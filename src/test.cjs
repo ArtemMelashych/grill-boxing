@@ -50,7 +50,7 @@ for(const h of [0,1]){
    }
   })
  }
- assert.equal(count,3);assert.equal(pair[1].hp,100);
+ assert.equal(count,3);assert.ok(pair[1].hp<100&&pair[1].hp>96,"blocked punches chip only a little");
 }
 for(const i of [0,1]){
  const pair=[fighter(0),fighter(1)],a=pair[i],b=pair[1-i];
