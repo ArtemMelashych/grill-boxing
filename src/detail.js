@@ -80,7 +80,7 @@ function ringPrint(){
 function lights(){
  view.shadowMap.enabled=true;view.shadowMap.type=T.PCFSoftShadowMap;
  const key=add(scene,new T.DirectionalLight(0xffeed9,1.56),-3,9,3);
- key.castShadow=true;key.shadow.mapSize.set(1536,1536);
+ key.castShadow=true;key.shadow.mapSize.set(1024,1024);
  Object.assign(key.shadow.camera,{left:-6,right:6,top:5,bottom:-5,near:.1,far:23});key.shadow.camera.updateProjectionMatrix();key.shadow.normalBias=.018;key.shadow.bias=-.0002;
  add(scene,new T.HemisphereLight(0xfffaf3,0xffccb3,.8));
  add(scene,new T.DirectionalLight(0xfff9eb,.68),1,1,6);

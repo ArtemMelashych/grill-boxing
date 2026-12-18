@@ -54,13 +54,13 @@ for(let s of [-1,1]){
   for(let i=0;i<3;i++)box(scene,white,s*R,1.45-i*.29,z+.173,.218,.048,.008).rotation.z=s*.37
  }
 }
-const ropes=[],snow=snowfall();
+const ropes=[];
 const masks={value:[new T.Vector2(),new T.Vector2()]};
 for(let i=0;i<4;i++){
- let m=mat([0xda2423,0x276dce,0xffffff,0xdf2721][i],6),y=.36+i*.473;
+ let m=mat([0xda2423,0x276dce,0xffffff,0xdf2721][i]),y=.36+i*.473;
  for(const [x,z,len,angle] of [[0,-D,R*2,0],[-R,0,D*2,PI/2],[R,0,D*2,PI/2],[0,D,R*2,0]]){
   const g=group(scene,x,y,z);g.rotation.y=angle;
-  const r=mesh(g,new T.CylinderGeometry(.044,.044,len,12,24),m);
+  const r=mesh(g,new T.CylinderGeometry(.044,.044,len,8,16),m);
   if(z>0){
    r.material=m.clone();r.material.transparent=true;r.material.depthWrite=false;
    r.material.onBeforeCompile=shader=>{
@@ -110,6 +110,18 @@ for(let i=0;i<21;i++){
  }
  fans.push({g,fanBody,arms,i,club,flag,flash})
 }
+// Draw repeated crowd details in batches using the original animated transforms.
+const spectatorBall=new T.SphereGeometry(1,12,8),batches=new Map();
+for(const fan of fans)fan.g.traverse(o=>{
+ if(!o.isMesh||o.geometry!==ball)return;
+ if(!batches.has(o.material))batches.set(o.material,[]);
+ batches.get(o.material).push(o);o.visible=false
+});
+const crowdDraws=Array.from(batches,([material,parts])=>{
+ const inst=new T.InstancedMesh(spectatorBall,material,parts.length);
+ inst.frustumCulled=false;inst.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(inst);
+ return {inst,parts}
+});
 function facePatch(p,hex,w,h,x,y,z){
  let cv=document.createElement('canvas');cv.width=cv.height=64;let c=cv.getContext('2d'),grad=c.createRadialGradient(32,32,1,32,32,32);
  grad.addColorStop(0,hex);grad.addColorStop(.54,hex+'bb');grad.addColorStop(1,hex+'00');c.fillStyle=grad;c.fillRect(0,0,64,64);
@@ -221,7 +233,12 @@ function boxer(i){
  for(const fabric of [silk[i],gloves[i],bandmat]){
   fabric.bumpMap=fabric.map;fabric.bumpScale=.009;
  }
- for(const o of scene.children.slice(begin))o.traverse(v=>{if(v.isMesh&&!v.material.transparent&&v.geometry!==cyl)v.castShadow=true});
+ for(const o of scene.children.slice(begin))o.traverse(v=>{
+  if(!v.isMesh||v.material.transparent||v.geometry===cyl)return;
+  const g=v.geometry;
+  if(!g.boundingSphere)g.computeBoundingSphere();
+  v.castShadow=v.castShadow||g.boundingSphere.radius*Math.max(v.scale.x,v.scale.y,v.scale.z)>.115
+ });
  for(const part of [...feet,...arms])part.skin.surface(limb);
  return {...choice,knit,trunks,body,head,shorts,feet,arms,marks,pupils,ribbon,mouth,teeth,tongue,bruises,cuts,stars,sh:shadow(2.35,1.22,.71)}
 }
@@ -350,7 +367,6 @@ function spray(a,p,hard,block){
  }
 }
 function animateScene(dt,now,players,focus,shake,cheer){
- snow(now,dt);
  const flying=players.find(p=>p.launch?.over),out=flying?.launch;
  matsOutside.visible=!!out;
  for(const a of players)drawFighter(a,now,dt);
@@ -372,6 +388,11 @@ function animateScene(dt,now,players,focus,shake,cheer){
   fanBody.rotation.z=.088*Math.sin(u*.61);
   fanBody.rotation.y=.126*Math.cos(u*.57)+(focus.x-g.position.x)*.075;
   arms.forEach((v,j)=>v.rotation.z=(j?-1:1)*(.79-.36*rally+(.34+excitement*.28)*Math.sin(u+j)))
+ }
+ for(const {g} of fans)g.updateMatrixWorld(true);
+ for(const {inst,parts} of crowdDraws){
+  for(let i=0;i<parts.length;i++)inst.setMatrixAt(i,parts[i].matrixWorld);
+  inst.instanceMatrix.needsUpdate=true
  }
  for(const r of ropes){
   let load=0;

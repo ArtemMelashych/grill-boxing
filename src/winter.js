@@ -69,25 +69,3 @@ function reindeer(p){
  ell(p,red,0,1.026,.528,.116,.106,.112);
  ell(p,0xffeee6,-.031,1.068,.625,.022,.015,.008)
 }
-function snowfall(){
- const c=document.createElement('canvas');c.width=c.height=64;
- const ctx=c.getContext('2d'),grad=ctx.createRadialGradient(32,32,1,32,32,32);
- grad.addColorStop(0,'white');grad.addColorStop(.4,'#e1f3ffee');grad.addColorStop(1,'#e3f7ff00');ctx.fillStyle=grad;ctx.fillRect(0,0,64,64);
- const map=new T.CanvasTexture(c),layers=[];
- for(let j=0;j<2;j++){
-  const g=new T.BufferGeometry(),pts=new Float32Array((j?360:950)*3);
-  for(let i=0;i<pts.length;i+=3){pts[i]=Math.random()*18-9;pts[i+1]=Math.random()*9;pts[i+2]=Math.random()*13-8}
-  const attr=new T.BufferAttribute(pts,3);g.setAttribute('position',attr);
-  const flakes=new T.Points(g,new T.PointsMaterial({map,size:j?.077:.047,opacity:j?.89:.76,transparent:true,depthWrite:false}));
-  scene.add(flakes);layers.push(attr)
- }
- return (t,dt)=>layers.forEach((attr,j)=>{
-  const p=attr.array;
-  for(let i=0;i<p.length;i+=3){
-   p[i]+=dt*(.063+.35*Math.cos(t*1.23+i));if(p[i]>9)p[i]-=18;
-   p[i+1]-=dt*(.54+.33*j+(i%17)*.027);
-   if(p[i+1]<0)p[i+1]+=9
-  }
-  attr.needsUpdate=true
- })
-}
