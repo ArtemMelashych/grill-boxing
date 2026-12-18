@@ -1,0 +1,52 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Гриль-бокс · Двое на ринге</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#100e18;color:#fff;font:700 16px Arial,sans-serif;user-select:none}canvas,#back,#shade{position:fixed;inset:0;width:100%;height:100%}#back{object-fit:cover;filter:brightness(.77)}#shade{background:linear-gradient(#05091794,transparent 30%,transparent 78%,#0a0c1abd);pointer-events:none}
+[hidden]{display:none!important}header,footer,#center,#note,#status,#tools,#load{position:fixed}
+header{left:4%;right:4%;top:3%;display:grid;grid-template-columns:1fr clamp(110px,13vw,200px) 1fr;gap:1vw;align-items:start}
+.box{--col:#2494ff;--light:#83e5ff;filter:drop-shadow(0 3px 4px #0009)}
+.red{--col:#fc343c;--light:#ff9b67;direction:rtl}
+.name{font:1000 italic clamp(15px,2.1vw,38px)/1 Arial;letter-spacing:-.04em;text-shadow:0 2px 3px #000;display:flex;align-items:center;gap:10px}
+.name small{font:bold 12px Arial;color:#fff;padding:5px 8px;letter-spacing:.04em;background:var(--col);border-radius:4px;direction:ltr}
+.health,.energy{margin-top:7px;position:relative;background:#141420;border:3px solid #131522;box-shadow:0 0 0 1px #fff5;border-radius:4px;overflow:hidden;height:clamp(18px,2.35vh,32px)}
+.health:after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),#15162461 calc(10% - 2px) 10%)}
+.box i{display:block;width:100%;height:100%;background:linear-gradient(var(--light),var(--col) 60%);transition:width .12s}
+.energy{height:9px;margin-top:5px;width:77%;border-width:2px}.energy i{background:#ffcf53}
+.points{font:bold 13px monospace;margin-top:8px;direction:ltr;display:flex;align-items:center;gap:6px}.red .points{justify-content:flex-end}
+.points b{background:#131421;border:1px solid #fffa;width:12px;height:12px;border-radius:50%}.points b.on{background:#ffd361}
+#clock{text-align:center;background:linear-gradient(150deg,#302940,#0a0c16);border:2px solid #ffcf65;border-radius:11px;padding:.7vw;box-shadow:0 5px 15px #0006}
+#clock span,#eyebrow{font:bold clamp(11px,1vw,18px) Arial;letter-spacing:.1em;color:#ffcf65}#clock strong{display:block;font:1000 clamp(26px,3vw,54px)/1.07 Arial;font-variant-numeric:tabular-nums}
+footer{bottom:2.4%;left:2.5%;right:2.5%;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+.pad{padding:10px 15px;border:1px solid #fff4;border-bottom:3px solid #419fff;border-radius:10px;background:#0e1020e8;display:flex;gap:1vw;align-items:center;font-size:clamp(10px,.83vw,15px)}.pad:last-child{border-bottom-color:#ff4d45}
+.pad div{text-align:center;color:#e3dee0}kbd{display:inline-block;font:900 clamp(12px,1vw,18px) Arial;padding:4px;min-width:2em;border-radius:5px;background:#33384c;border:1px solid #fff4;box-shadow:0 2px #111;color:white;margin:1px 1px 5px}
+.pad label{display:block}#center{left:50%;top:49%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;width:100%}
+h1,#note{font:1000 italic clamp(46px,6.6vw,124px)/.91 Arial;letter-spacing:-.067em;margin:.1em auto;color:#fff8df;text-shadow:0 .055em #381118,0 .085em #110c1e,0 6px 25px #0008;-webkit-text-stroke:1px #431e19}
+h1 em{color:#ffce3d}#center p{display:inline-block;background:#0c0f1bd9;border-radius:7px;padding:8px 15px;font-size:clamp(12px,1.1vw,19px);margin:1vh 0}
+#eyebrow{display:inline-block;background:#151424;padding:7px 14px;border:1px solid #ffc64988;border-radius:25px}
+button{color:white;background:#131526dd;border:1px solid #ffffff44;font-weight:900;cursor:pointer;border-radius:8px;padding:11px}
+#go{pointer-events:auto;background:linear-gradient(#ffe580,#ffad20);box-shadow:0 5px #ab491b,0 10px 25px #0006;border:2px solid #ffe4a0;color:#261626;padding:12px 26px;font:bold clamp(14px,1.3vw,22px) Arial;letter-spacing:.035em;margin-top:1.6vh}
+button:hover{filter:brightness(1.15)}#tools{bottom:2.7%;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+#note{top:22%;text-align:center;left:0;right:0;color:#ffdb58;font-size:clamp(28px,4.3vw,84px);pointer-events:none}
+#status{bottom:16%;width:100%;text-align:center;color:#fff5da;text-shadow:0 2px 4px #231322;pointer-events:none}
+#load{inset:0;background:#10101c;display:grid;place-items:center;color:#ffd565;z-index:10}
+@media(max-width:950px){.pad{padding:6px;gap:5px}#tools button{padding:6px}.points{font-size:10px}}
+@media(max-width:720px),(max-height:490px){.pad{display:none}header{top:1%}#center p{font-size:11px}.points{margin-top:4px}#tools{bottom:1%}}
+
+.pick{display:flex;direction:ltr;gap:.45vw;align-items:center;margin-top:8px}
+.red .pick{justify-content:end}
+.pick button{padding:.68em .93em;font-size:clamp(10px,1.06vw,22px);background:#101425eb;box-shadow:0 3px 6px #0006}
+.pick button[aria-pressed=true]{background:var(--col);border-color:#fff9}
+.pick button:hover{border-color:var(--light)}
+.choosing :is(.health,.energy,.points){display:none}
+body:not(.choosing) .pick{display:none}
+@media(max-width:850px){.pick button{padding:5px}}
+#commentary[aria-pressed=true]{color:#ffdc76;border-color:#ffc65599}
+#commentary[aria-pressed=false]{opacity:.75;text-decoration:line-through}
+@media(min-width:721px) and (max-width:1050px){#tools button{padding:6px;font-size:11px}.pad{gap:4px;padding:5px;font-size:9px}kbd{min-width:1.55em}}
+@media(max-width:850px){.pick button{font-size:9px;padding:4px}#tools{max-width:26%;flex-wrap:wrap;justify-content:center;bottom:1%}}
+</style>
+<img id="back"><canvas id="screen"></canvas><div id="shade"></div>
+<header><div class="box"></div><div id="clock"><span id="round"></span><strong id="timer"></strong></div><div class="box red"></div></header>
+<div id="note"></div><div id="status"></div>
+<div id="center"><div id="eyebrow"></div><h1></h1><p></p><br><button id="go"></button></div>
+<footer></footer><div id="tools"><button id="sound" title="Звук (M)">Звук вкл</button><button id="commentary" aria-pressed="true" title="Комментатор включён (C)">Комментатор</button><button id="pause" title="Пауза (Esc)">Ⅱ</button><button id="full" title="На весь экран (F)">⛶</button></div>
+<div id="load">ГРИЛЬ-БОКС　·　Готовим ринг…</div>
