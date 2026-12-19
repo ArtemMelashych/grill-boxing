@@ -126,8 +126,26 @@ func draw_pad():
 		txt(["Л","П","А","БЛОК"][j],p.x,p.y-8,23 if j==3 else 30,color)
 		txt(["Прямой","Хук","Апперкот","Защита"][j],p.x,p.y+18,15,color,false)
 
+# Draw the fight layout once at start-up (under the splash) so its fonts and shapes are
+# ready; otherwise the first frame of the countdown stalls.
+var warm=2
+
 func _draw():
 	if not app: return
+	if warm>0 and game.phase=="intro":
+		warm-=1
+		if warm==0:
+			game.phase="count"
+			game.pop="3"
+			draw_frame()
+			game.phase="intro"
+			game.pop=""
+			buttons.clear()
+			queue_redraw()
+			return
+	draw_frame()
+
+func draw_frame():
 	buttons.clear()
 	var x=area.get_center().x
 	var y=area.position.y

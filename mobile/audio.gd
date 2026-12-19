@@ -17,6 +17,9 @@ var delay=0.0
 var quiet=0.0
 var game
 var envelope=PackedByteArray()
+# Commentary clips decoded ahead of time: loading a wav the first time it plays stalls the frame.
+var clips={}
+var pending=[]
 
 func channel():
 	var p=AudioStreamPlayer.new()
@@ -37,6 +40,12 @@ func _ready():
 	for i in 10: pool.append(channel())
 	for key in ["swing","hit","power","land","beep","clear","step","gong","rope","block"]:
 		effects[key]=load("res://fx/"+key+".wav")
+	for m in 3:
+		for k in 3:
+			var key="grunt%d%d"%[m,k]
+			effects[key]=load("res://fx/"+key+".wav")
+	for key in lines:
+		for i in lines[key].size(): pending.append("%s-%s"%[key,i])
 
 func mute():
 	on=not on
@@ -79,7 +88,17 @@ func clip(key):
 		if bags[key].size()>1 and bags[key].back()==last.get(key,-1):
 			bags[key].push_front(bags[key].pop_back())
 	last[key]=bags[key].pop_back()
-	return load("res://commentary/%s-%s.wav"%[key,last[key]])
+	return take("%s-%s"%[key,last[key]])
+
+func take(name):
+	if not clips.has(name): clips[name]=load("res://commentary/"+name+".wav")
+	return clips[name]
+
+# Decode a few clips per frame while nothing is happening, so the fight never waits on disk.
+func warm():
+	var budget=Time.get_ticks_usec()+2500
+	while pending and Time.get_ticks_usec()<budget:
+		take(pending.pop_back())
 
 func say(key,priority=false):
 	if not commentary or not lines.has(key): return
@@ -127,6 +146,7 @@ func jaw(id):
 	return minf(1,sqrt(energy/128)*6)
 
 func _process(dt):
+	if pending and game.phase in ["intro","end","pause"]: warm()
 	if paused or not on: return
 	if game.phase!="intro" and not crowd.playing: crowd.play()
 	crowd.volume_db=linear_to_db((.039+game.cheer*.176)*(.4 if announcer.playing else 1.0))

@@ -10,6 +10,9 @@ const END = [.427,.674,.729]
 const REACH = [1.51,1.389,1.115]
 const COST = [12,22,25]
 const POWER = [8.7,14.8,16.5]
+const DAZE = .95
+# The first part of the stagger: forced steps back, no punching.
+const DAZE_BACK = .6
 
 var profile
 var id:int
@@ -26,6 +29,8 @@ var wins := 0
 var guard := 0.0
 var held := 0.0
 var stun := 0.0
+# Seconds left of the stagger after an unblocked right (hook or uppercut): backs off, shakes it off.
+var daze := 0.0
 var broken := 0.0
 var hit := 0.0
 var regen := 0.0
@@ -99,6 +104,9 @@ func advance(b,input,now,emit):
 		queued=input.hand
 		until=now+.18
 	stun=maxf(0,stun-DT)
+	daze=maxf(0,daze-DT)
+	var backing=daze>DAZE-DAZE_BACK
+	if backing: move=-dir*.48
 	broken=maxf(0,broken-DT)
 	regen=maxf(0,regen-DT)
 	hit=maxf(0,hit-DT)
@@ -119,7 +127,7 @@ func advance(b,input,now,emit):
 		var rate=10.0 if steering else (1.1 if stun else (1.55 if blocking else 3.1))
 		var follow=23.0 if steering else (1.43 if blocking else 2.55)
 		dir=dir.rotated(clampf(dir.angle_to(b.pos-pos)*(1-exp(-DT*follow)),-rate*DT,rate*DT)).normalized()
-	if queued>=0 and attack<0 and not blocking and not stun and guard<.2:
+	if queued>=0 and attack<0 and not blocking and not stun and not backing and guard<.2:
 		if energy>=COST[queued]:
 			attack=queued
 			t=0
@@ -269,6 +277,9 @@ func resolve(b,c,now,emit):
 		b.strike=h
 		b.flank=c.flank
 		b.tilt_v=[-2.65,5.8,.7][h]
+		if hard and b.hp>0:
+			b.daze=DAZE
+			b.vel+=dir*.5
 		b.attack=-1
 		combo=combo+1 if now-last_hit<1.13 else 1
 		last_hit=now

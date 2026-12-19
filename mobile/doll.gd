@@ -212,7 +212,10 @@ func draw(a,game,jaw):
 	var hook=a.attack==1
 	var upper=a.attack==2
 	var turn=.65*a.ext-.37*a.wind if hook else (.37*a.ext-.24*a.wind if upper else -.25*a.ext+.055*a.wind)
-	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn
+	# Shaking off a heavy right: a few quick side-to-side head shakes while backing away.
+	var dazed=B.DAZE-a.daze
+	var shake=sin(PI*B.sat(dazed/B.DAZE))*sin(dazed*27)*(.19 if a.daze>0 else 0.0)
+	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake
 	var hip_yaw=face-.68+turn*.55+.08*a.gait*sin(a.walk+.6)
 	body.position=B.xyz(base,lerpf(a.y,.454,fall)+a.lift)
 	var lean=a.bend*(1-fall)
@@ -240,7 +243,7 @@ func draw(a,game,jaw):
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
 		f.Ribbon.rotation.y=.24*sin(now*6)+.22*a.vel.dot(d.orthogonal())
-	f.Face.rotation=Vector3(.011*sin(now*5)-.013*wince,.09*d.x-.16*turn,signf(d.x)*a.hit*.57+.038*sin(now*4)+a.tilt*.29)
+	f.Face.rotation=Vector3(.011*sin(now*5)-.013*wince,.09*d.x-.16*turn+shake*.6,signf(d.x)*a.hit*.57+.038*sin(now*4)+a.tilt*.29)
 	if a.strike==2 and not fall: body.rotate_object_local(Vector3.RIGHT,-.235*pain)
 	for j in 2:
 		var s=2*j-1

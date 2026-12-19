@@ -18,6 +18,9 @@ var drops=[]
 var drop_draw=MultiMeshInstance3D.new()
 var drops_alive=false
 var cursor=0
+# Frames left in the start-up shader warm-up (see warm_up()).
+var warm_left=4
+var warmed=[]
 
 func _ready():
 	var backdrop=MeshInstance3D.new()
@@ -199,6 +202,21 @@ func fx(kind,b,strong):
 		q.life=(.49 if strong else .29)+randf()*.28
 	drops_alive=true
 
+# Bruises, cuts, swelling, dizzy stars and the other characters are hidden until needed.
+# Drawing something for the first time compiles its shader, which stalls a phone for tens of
+# milliseconds mid-fight. Show every hidden mesh for a few frames at start-up, behind the splash.
+func warm_up():
+	if warm_left==4:
+		for m in find_children("*","GeometryInstance3D",true,false):
+			if m.is_visible_in_tree(): continue
+			var n=m
+			while n and n!=self:
+				if n is Node3D and not n.visible: warmed.append(n)
+				n=n.get_parent()
+	warm_left-=1
+	for n in warmed: n.visible=warm_left>0
+	if warm_left==0: warmed.clear()
+
 func update(game,dt,sound):
 	var a=game.pair[0]
 	var b=game.pair[1]
@@ -239,6 +257,7 @@ func update(game,dt,sound):
 			var heading=q.vel.normalized() if q.vel.length()>.01 else Vector3.FORWARD
 			var basis=Basis.looking_at(heading,Vector3.RIGHT if absf(heading.y)>.98 else Vector3.UP).scaled_local(q.size) if alive else Basis.from_scale(Vector3.ZERO)
 			mm.set_instance_transform(i,Transform3D(basis,q.pos))
+	if warm_left>0: warm_up()
 	var update_fans=now-last_fans>=(.065 if low else .029)
 	for i in crowd.size():
 		if not update_fans: break
