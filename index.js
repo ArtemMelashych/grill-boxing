@@ -143,7 +143,8 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			loaded: 0,
 			done: false,
 		};
-		return fetch(file==='index.pck'?file+'?v=audio1':file).then(function (response) {
+		const revisions={"index.pck":"96d5afd29578868c","index.wasm":"ff9a6dd128625680","index.audio.worklet.js":"5b476a9c9ce642c0","index.audio.position.worklet.js":"9563a71ccf01e408"};
+		return fetch(revisions[file]?file+'?v='+revisions[file]:file).then(function (response) {
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
 			}
@@ -578,9 +579,9 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 				if (!path.startsWith('godot.')) {
 					return path;
 				} else if (path.endsWith('.audio.worklet.js')) {
-					return `${loadPath}.audio.worklet.js`;
+					return `${loadPath}.audio.worklet.js?v=5b476a9c9ce642c0`;
 				} else if (path.endsWith('.audio.position.worklet.js')) {
-					return `${loadPath}.audio.position.worklet.js`;
+					return `${loadPath}.audio.position.worklet.js?v=9563a71ccf01e408`;
 				} else if (path.endsWith('.js')) {
 					return `${loadPath}.js`;
 				} else if (path in gdext) {

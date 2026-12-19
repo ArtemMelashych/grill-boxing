@@ -1,4 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
+const digest=data=>require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0,16);
+const version=file=>digest(fs.readFileSync(file));
 const src=process.argv[2]||'../grill-godot/mobile/build/web';
 for(const file of ['index.js','index.pck','index.wasm','index.apple-touch-icon.png','index.icon.png','index.png','index.audio.position.worklet.js','index.audio.worklet.js']){
  fs.copyFileSync(path.join(src,file),file);
@@ -6,9 +8,13 @@ for(const file of ['index.js','index.pck','index.wasm','index.apple-touch-icon.p
 // Capture the engine's own context so a direct iOS gesture can resume it.
 const js=fs.readFileSync('index.js','utf8');
 const hook='GodotAudio.ctx=ctx;';
-if(!js.includes(hook))throw Error('Check the Web Audio integration for this Godot version');
+if(!js.includes(hook)||!js.includes('return fetch(file).then'))throw Error('Check the integration for this Godot version');
+const versions=Object.fromEntries(['index.pck','index.wasm','index.audio.worklet.js','index.audio.position.worklet.js'].map(file=>[file,version(file)]));
+// Only change request URLs. The Godot virtual filesystem needs the original pack name.
 fs.writeFileSync('index.js',js.replace(hook,hook+'window.grillAudio=ctx;')
- .replace('return fetch(file).then',"return fetch(file==='index.pck'?file+'?v=audio1':file).then"));
+ .replace('return fetch(file).then',`const revisions=${JSON.stringify(versions)};
+		return fetch(revisions[file]?file+'?v='+revisions[file]:file).then`)
+ .replace(/(\$\{loadPath\}\.audio(?:\.position)?\.worklet\.js)/g,match=>match+'?v='+versions[match.replace('${loadPath}','index')]));
 const html=fs.readFileSync(path.join(src,'index.html'),'utf8').replace('lang="en"','lang="ru"').replace('</head>',`
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -32,8 +38,8 @@ body{background:#101428;overscroll-behavior:none}
 (()=>{
  const btn=document.getElementById('screen'),root=document.documentElement;
  const ready=()=>{if(!navigator.standalone)btn.hidden=false};
- const observer=new MutationObserver(()=>{if(!document.getElementById('status')){observer.disconnect();ready()}});
- if(document.getElementById('status'))observer.observe(document.body,{childList:true});else ready();
+ if(document.getElementById('status').classList.contains('playable'))ready();
+ else window.addEventListener('grill-ready',ready,{once:true});
  btn.onclick=async()=>{
   try{
    if(document.fullscreenElement||document.webkitFullscreenElement){
@@ -55,5 +61,13 @@ body{background:#101428;overscroll-behavior:none}
  document.addEventListener('webkitfullscreenchange',update);
 })();
 </script></body>`);
-fs.writeFileSync('index.html',require('./intro.cjs')(html));
+const shell=require('./intro.cjs')(html)
+ .replace('<!-- check-updates -->',()=>'<script>\n'+fs.readFileSync('updates.js','utf8')+'\n</script>')
+ .replaceAll('faceoff.jpg','faceoff.jpg?v='+version('faceoff.jpg'))
+ .replaceAll('portrait.jpg','portrait.jpg?v='+version('portrait.jpg'))
+ .replace('src="index.js"','src="index.js?v='+version('index.js')+'"');
+const build=digest(shell.replaceAll('\r\n','\n'));
+if(!shell.includes('__GRILL_BUILD__'))throw Error('Missing update check');
+fs.writeFileSync('index.html',shell.replace('__GRILL_BUILD__',build));
+fs.writeFileSync('version.json',JSON.stringify({build})+'\n');
 fs.writeFileSync('game.webmanifest',JSON.stringify({name:'Grill Boxing',short_name:'Grill Boxing',lang:'ru',scope:'./',start_url:'./',display:'standalone',orientation:'landscape',background_color:'#101428',theme_color:'#101428',icons:[{src:'index.icon.png',sizes:'512x512',type:'image/png'}]},null,2));

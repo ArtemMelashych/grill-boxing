@@ -21,6 +21,8 @@ const style=`
  background:linear-gradient(transparent 69%,#08091370 88%,#080913b0);
 }
 #status.leaving{opacity:0;pointer-events:none}
+#status.playable{display:none}
+#status.playable #meter{display:none}
 #meter{position:absolute;top:82%;width:min(44vw,76vh);left:50%;transform:translateX(-50%);z-index:2}
 #meter header{display:flex;align-items:baseline;justify-content:space-between;font-size:clamp(11px,2.95vh,23px);font-weight:900;letter-spacing:.11em;text-transform:uppercase;text-shadow:0 2px 6px #000}
 #percent{font-size:1.28em;letter-spacing:.01em;color:#ffda69;font-variant-numeric:tabular-nums;font-style:italic}
@@ -36,14 +38,29 @@ const style=`
 @keyframes rise{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vw,-47vh) rotate(130deg) scale(.25)}}
 #turn{display:none}
 @media(orientation:portrait){
- #poster{width:100%;bottom:18%;mask-image:linear-gradient(transparent,#000 6%,#000 90%,transparent)}
- #meter{width:78vw;top:59%}
- #meter header{font-size:clamp(13px,3.8vw,22px)}
- #turn{display:block;position:absolute;bottom:17%;width:100%;text-align:center;font-size:4vw;font-weight:600}
+ #status.playable{display:block;opacity:1;pointer-events:auto}
+ #status::before{background-image:url(portrait.jpg)}
+ #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg) center 34%/cover no-repeat}
+ #poster::after{background:linear-gradient(transparent 62%,#070917ab 78%,#07091755)}
+ #meter{width:min(78vw,50vh);top:73%}
+ #meter header{font-size:clamp(12px,1.8vh,22px)}
+ #track{margin-top:.65vh}
+ #rail{height:clamp(5px,.85vh,12px)}
+ #turn{display:flex;flex-direction:column;align-items:center;gap:.55vh;position:absolute;bottom:max(5%,env(safe-area-inset-bottom));width:100%;text-align:center;font-size:clamp(13px,min(4vw,2.1vh),23px);font-weight:700;text-shadow:0 2px 6px #000}
+ #turn svg{height:8.5vh;width:10vh;filter:drop-shadow(0 2px 4px #000)}
+ #phone{transform-origin:32px 32px;animation:rotate-phone 2.8s ease-in-out infinite}
+ #status.playable #turn{bottom:max(9%,env(safe-area-inset-bottom))}
 }
+@media(orientation:portrait) and (min-aspect-ratio: 1/2){
+ #poster{background-size:100% 100%}
+}
+@media(orientation:portrait) and (min-aspect-ratio: 3/5){
+ #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
+}
+@keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
 #status.failed #meter,#status.failed #turn{display:none}
-@media(prefers-reduced-motion:reduce){#embers,#rail::after{display:none}#fill,#status{transition:none}}
+@media(prefers-reduced-motion:reduce){#embers,#rail::after{display:none}#fill,#status{transition:none}#phone{animation:none;transform:rotate(45deg)}}
 `;
 const content=`
 <div id="status">
@@ -53,7 +70,13 @@ const content=`
   <header><span id="phase">Загрузка</span><span id="percent">0%</span></header>
   <div id="track"><div id="rail" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div></div>
  </div>
- <div id="turn">Поверните телефон горизонтально</div>
+ <div id="turn">
+  <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+   <g id="phone" stroke="#fff4d8"><rect x="20" y="11" width="24" height="42" rx="5" fill="#101426"/><path d="M29 48h6" stroke-width="2.5"/></g>
+   <path d="M34 4A28 28 0 0 1 60 28m-7-5 7 6 3-9M30 60A28 28 0 0 1 4 36m7 5-7-6-3 9" stroke="#ffca40"/>
+  </svg>
+  Поверните телефон горизонтально
+ </div>
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
@@ -84,8 +107,14 @@ function dismiss(){
  let frames=0;
  function reveal(){
   if(++frames<5)return requestAnimationFrame(reveal);
+  const ready=()=>{
+   splash.classList.add('playable');
+   splash.classList.remove('leaving');
+   window.dispatchEvent(new Event('grill-ready'));
+  };
+  if(matchMedia('(orientation:portrait)').matches)return ready();
   splash.classList.add('leaving');
-  setTimeout(()=>splash.remove(),450);
+  setTimeout(ready,450);
  }
  requestAnimationFrame(reveal);
 }
@@ -117,7 +146,8 @@ function failed(error){
  });
 })();
 </script>
-<script src="index.js?v=audio1" onerror="failed('index.js')"></script>
+<!-- check-updates -->
+<script src="index.js" onerror="failed('index.js')"></script>
 `;
 module.exports=html=>{
  const start=html.indexOf('<div id="status">');
@@ -126,7 +156,7 @@ module.exports=html=>{
  const tail=html.indexOf('</script>',end);
  if(start<0||!config||tail<0)throw Error('Unexpected Godot HTML template');
  return html.slice(0,start)
- .replace('<title>', '<link rel="preload" as="image" href="faceoff.jpg" fetchpriority="high">\n<title>')
+ .replace('<title>', '<link rel="preload" as="image" media="(orientation:landscape)" href="faceoff.jpg" fetchpriority="high">\n<link rel="preload" as="image" media="(orientation:portrait)" href="portrait.jpg" fetchpriority="high">\n<title>')
  .replace(/#status, #status-splash,[\s\S]*?<\/style>/,style+'</style>')+content+`
 <script>
 ${config[0]}
@@ -134,7 +164,9 @@ try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});
  if(missing.length)throw Error(missing.join(', '));
  const engine=new Engine(GODOT_CONFIG);
- engine.startGame({onProgress:reportProgress}).then(dismiss,failed);
+ initialVersionCheck.then(reloading=>{
+  if(!reloading)return engine.startGame({onProgress:reportProgress}).then(dismiss);
+ }).catch(failed);
 } catch(error){failed(error)}
 `+html.slice(tail);
 };

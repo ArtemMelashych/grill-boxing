@@ -3,7 +3,8 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<link rel="preload" as="image" href="faceoff.jpg" fetchpriority="high">
+		<link rel="preload" as="image" media="(orientation:landscape)" href="faceoff.jpg?v=1a02f50d36fa6d71" fetchpriority="high">
+<link rel="preload" as="image" media="(orientation:portrait)" href="portrait.jpg?v=e05f16ae01902605" fetchpriority="high">
 <title>Grill Boxing</title>
 		<style>
 html, body, #canvas {
@@ -36,11 +37,11 @@ body {
 }
 #status::before {
  content:"";position:absolute;inset:-8%;z-index:-2;
- background:url(faceoff.jpg) center/cover;filter:blur(24px) brightness(.32);
+ background:url(faceoff.jpg?v=1a02f50d36fa6d71) center/cover;filter:blur(24px) brightness(.32);
 }
 #poster {
  position:absolute;inset:0;margin:auto;width:min(100vw,177.7vh);aspect-ratio:1672/941;
- background:url(faceoff.jpg) center/contain no-repeat;z-index:-1;
+ background:url(faceoff.jpg?v=1a02f50d36fa6d71) center/contain no-repeat;z-index:-1;
 }
 @media(min-aspect-ratio: 18/10){
  #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
@@ -50,6 +51,8 @@ body {
  background:linear-gradient(transparent 69%,#08091370 88%,#080913b0);
 }
 #status.leaving{opacity:0;pointer-events:none}
+#status.playable{display:none}
+#status.playable #meter{display:none}
 #meter{position:absolute;top:82%;width:min(44vw,76vh);left:50%;transform:translateX(-50%);z-index:2}
 #meter header{display:flex;align-items:baseline;justify-content:space-between;font-size:clamp(11px,2.95vh,23px);font-weight:900;letter-spacing:.11em;text-transform:uppercase;text-shadow:0 2px 6px #000}
 #percent{font-size:1.28em;letter-spacing:.01em;color:#ffda69;font-variant-numeric:tabular-nums;font-style:italic}
@@ -65,14 +68,29 @@ body {
 @keyframes rise{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vw,-47vh) rotate(130deg) scale(.25)}}
 #turn{display:none}
 @media(orientation:portrait){
- #poster{width:100%;bottom:18%;mask-image:linear-gradient(transparent,#000 6%,#000 90%,transparent)}
- #meter{width:78vw;top:59%}
- #meter header{font-size:clamp(13px,3.8vw,22px)}
- #turn{display:block;position:absolute;bottom:17%;width:100%;text-align:center;font-size:4vw;font-weight:600}
+ #status.playable{display:block;opacity:1;pointer-events:auto}
+ #status::before{background-image:url(portrait.jpg?v=e05f16ae01902605)}
+ #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg?v=e05f16ae01902605) center 34%/cover no-repeat}
+ #poster::after{background:linear-gradient(transparent 62%,#070917ab 78%,#07091755)}
+ #meter{width:min(78vw,50vh);top:73%}
+ #meter header{font-size:clamp(12px,1.8vh,22px)}
+ #track{margin-top:.65vh}
+ #rail{height:clamp(5px,.85vh,12px)}
+ #turn{display:flex;flex-direction:column;align-items:center;gap:.55vh;position:absolute;bottom:max(5%,env(safe-area-inset-bottom));width:100%;text-align:center;font-size:clamp(13px,min(4vw,2.1vh),23px);font-weight:700;text-shadow:0 2px 6px #000}
+ #turn svg{height:8.5vh;width:10vh;filter:drop-shadow(0 2px 4px #000)}
+ #phone{transform-origin:32px 32px;animation:rotate-phone 2.8s ease-in-out infinite}
+ #status.playable #turn{bottom:max(9%,env(safe-area-inset-bottom))}
 }
+@media(orientation:portrait) and (min-aspect-ratio: 1/2){
+ #poster{background-size:100% 100%}
+}
+@media(orientation:portrait) and (min-aspect-ratio: 3/5){
+ #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
+}
+@keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
 #status.failed #meter,#status.failed #turn{display:none}
-@media(prefers-reduced-motion:reduce){#embers,#rail::after{display:none}#fill,#status{transition:none}}
+@media(prefers-reduced-motion:reduce){#embers,#rail::after{display:none}#fill,#status{transition:none}#phone{animation:none;transform:rotate(45deg)}}
 </style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
@@ -111,7 +129,13 @@ body{background:#101428;overscroll-behavior:none}
   <header><span id="phase">Загрузка</span><span id="percent">0%</span></header>
   <div id="track"><div id="rail" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div></div>
  </div>
- <div id="turn">Поверните телефон горизонтально</div>
+ <div id="turn">
+  <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+   <g id="phone" stroke="#fff4d8"><rect x="20" y="11" width="24" height="42" rx="5" fill="#101426"/><path d="M29 48h6" stroke-width="2.5"/></g>
+   <path d="M34 4A28 28 0 0 1 60 28m-7-5 7 6 3-9M30 60A28 28 0 0 1 4 36m7 5-7-6-3 9" stroke="#ffca40"/>
+  </svg>
+  Поверните телефон горизонтально
+ </div>
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
@@ -142,8 +166,14 @@ function dismiss(){
  let frames=0;
  function reveal(){
   if(++frames<5)return requestAnimationFrame(reveal);
+  const ready=()=>{
+   splash.classList.add('playable');
+   splash.classList.remove('leaving');
+   window.dispatchEvent(new Event('grill-ready'));
+  };
+  if(matchMedia('(orientation:portrait)').matches)return ready();
   splash.classList.add('leaving');
-  setTimeout(()=>splash.remove(),450);
+  setTimeout(ready,450);
  }
  requestAnimationFrame(reveal);
 }
@@ -175,16 +205,70 @@ function failed(error){
  });
 })();
 </script>
-<script src="index.js?v=audio1" onerror="failed('index.js')"></script>
+<script>
+// Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
+const initialVersionCheck=(()=>{
+ const current='7c52c9492b3e79fd';
+ const root=document.documentElement;
+ let checking=false,leaving=false,lastCheck=0;
+ function safe(starting,returning){
+  const phase=root.dataset.bout;
+  return !document.hidden && ((starting&&!phase)||phase==='intro'||(returning&&phase==='end'));
+ }
+ async function check(starting=false,returning=false){
+  if(checking||leaving||!safe(starting,returning))return false;
+  if(!starting&&!returning&&Date.now()-lastCheck<15000)return false;
+  checking=true;
+  lastCheck=Date.now();
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),starting?2200:6000);
+  try{
+   const response=await fetch('./version.json?check='+Date.now(),{
+    cache:'no-store',signal:controller.signal
+   });
+   if(!response.ok)return false;
+   const {build}=await response.json();
+   if(typeof build!=='string'||!/^[a-f0-9]{16}$/.test(build)||build===current)return false;
+   // The player might have started a round while the request was in flight.
+   if(!safe(starting,returning))return false;
+   const url=new URL('./',location.href);
+   url.searchParams.set('build',build);
+   if(location.href===url.href)return false;
+   location.replace(url.href);
+   leaving=true;
+   return true;
+  }catch{
+   // A slow connection or missing version file must not block play.
+   return false;
+  }finally{
+   clearTimeout(timer);
+   checking=false;
+  }
+ }
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)check(false,true);
+ });
+ window.addEventListener('pageshow',event=>{if(event.persisted)check(false,true)});
+ window.addEventListener('online',()=>check(false,true));
+ new MutationObserver(()=>{if(root.dataset.bout==='intro')check()})
+  .observe(root,{attributes:true,attributeFilter:['data-bout']});
+ setInterval(()=>check(),60000);
+ return check(true);
+})();
+
+</script>
+<script src="index.js?v=b80f1cf0d0e40058" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":24655172,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":24655396,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});
  if(missing.length)throw Error(missing.join(', '));
  const engine=new Engine(GODOT_CONFIG);
- engine.startGame({onProgress:reportProgress}).then(dismiss,failed);
+ initialVersionCheck.then(reloading=>{
+  if(!reloading)return engine.startGame({onProgress:reportProgress}).then(dismiss);
+ }).catch(failed);
 } catch(error){failed(error)}
 </script>
 	
@@ -194,8 +278,8 @@ try {
 (()=>{
  const btn=document.getElementById('screen'),root=document.documentElement;
  const ready=()=>{if(!navigator.standalone)btn.hidden=false};
- const observer=new MutationObserver(()=>{if(!document.getElementById('status')){observer.disconnect();ready()}});
- if(document.getElementById('status'))observer.observe(document.body,{childList:true});else ready();
+ if(document.getElementById('status').classList.contains('playable'))ready();
+ else window.addEventListener('grill-ready',ready,{once:true});
  btn.onclick=async()=>{
   try{
    if(document.fullscreenElement||document.webkitFullscreenElement){
