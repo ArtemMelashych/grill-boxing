@@ -382,10 +382,13 @@ func draw(a,game,jaw):
 	# Shaking off a heavy right: a few quick side-to-side head shakes while backing away.
 	var dazed=B.DAZE-a.daze
 	var shake=sin(PI*B.sat(dazed/B.DAZE))*sin(dazed*27)*(.19 if a.daze>0 else 0.0)
-	turn=lerpf(turn,-.74,a.windup)
+	var coil=1.09*a.windup
+	turn=turn*(1-a.windup)-coil
+	if hook and a.charged_attack: turn=.84*a.shoulder_drive-coil
 	shake+=a.rock_turn*(1-maxf(kn,fall))
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
+	hip_yaw+=.34*(a.hip_drive-a.shoulder_drive)+.075*a.windup
 	body.position=B.xyz(base,lerpf(a.y-drop,.454,pelvis if back else fall)+a.lift)
 	body.scale=Vector3.ONE
 	var clinch_blend=0.0
@@ -506,6 +509,9 @@ func draw(a,game,jaw):
 		var active=mini(a.attack,1)==j
 		var up=B.sat(a.wind*.75+a.ext) if active and hook else 0.0
 		var shoulder=B.xyz(base+side*s*.418*cos(turn)+d*(a.bend*.48+turn*s*.418+.3*kn)+Vector2(sin(slip.x),sin(slip.y))*.56+rn*.3,a.y+.56+(.19*a.ext if active else 0.0)+up*.16-drop*1.1)
+		if a.windup>0 and not back:
+			var rotated=side*cos(1.09)-d*sin(1.09)
+			shoulder=shoulder.lerp(B.xyz(base+rotated*s*.43-d*.06,a.y+.56-.07*s),a.windup)
 		shoulder=shoulder.lerp(B.xyz(base+fd*fall*.59+fd.orthogonal()*s*fall*.278,.54),fall)
 		if back:
 			shoulder=shoulder.lerp(body.position+body.basis*Vector3(-.4*s,.55,0),B.curve(u/.24))
@@ -550,9 +556,7 @@ func draw(a,game,jaw):
 				var recoil_hand=B.xyz(base-d*.12+d.orthogonal()*s*.36,1.35)
 				glove=glove.lerp(recoil_hand,clinch_blend)
 		if j==0 and a.break_pose>0.0:
-			# Bring each lead glove forward for a quick, centered glove touch.
-			shoulder=shoulder.lerp(B.xyz(base+d*.18+d.orthogonal()*.12,1.03),a.break_pose*.72)
-			glove=glove.lerp(B.xyz(base+d*.47+d.orthogonal()*.12,1.12),a.break_pose)
+			shoulder=shoulder.lerp(B.xyz(base+d*.21+side*s*.32,1.37),a.break_pose)
 		if a.twist:
 			# Arms go round with the body and swing out like a spinning top.
 			glove=glove.lerp(shoulder+B.xyz(side*s*.62,-.12),whirl*.8)
@@ -562,11 +566,26 @@ func draw(a,game,jaw):
 		var wrist=glove-axis*.216
 		var pole=B.xyz(side*s*.76-d*.48,-1).rotated(Vector3.UP,yaw)
 		if up: pole=pole.lerp(B.xyz(side,.22),up)
+		if j==1 and hook and a.charged_attack:
+			pole=pole.lerp(B.xyz(side+d*.28,.14),a.hip_drive)
 		if active and upper: pole=pole.lerp(B.xyz(-d*.27,-1),B.sat(a.wind+a.ext))
 		pole= pole.slide(axis).normalized()
 		var elbow=shoulder.lerp(wrist,.49)+pole*sqrt(maxf(.003,.506*.506-shoulder.distance_squared_to(wrist)*.25))*(1-fall)
+		if j==1 and a.hook_level>0 and not suspended:
+			# Keep the rear forearm horizontal through contact, then release the elbow.
+			var level=a.hook_level*(1-maxf(kn,fall))
+			var trailing=Vector2(elbow.x-glove.x,elbow.z-glove.z)
+			if trailing.length_squared()<.001: trailing=side-d
+			var offset=trailing.normalized()*clampf(trailing.length(),.46,.74)
+			var raised=B.joint_limit(glove+B.xyz(offset,0),.19)
+			elbow=elbow.lerp(raised,level)
 		elbow.y=maxf(ground+.126,elbow.y)
 		if suspended: elbow=elbow.lerp(hook_point,drape)
+		if game.phase=="break" or (game.phase=="pause" and game.prior=="break"):
+			elbow=B.joint_limit(elbow,.22)
+			var other=game.pair[1-a.id]
+			var normal=B.xyz(base.direction_to(other.pos),0)
+			elbow-=normal*maxf(0,(elbow-B.xyz((base+other.pos)*.5,0)).dot(normal)+.18)
 		var aim=elbow.direction_to(glove)
 		var inside=spun(B.xyz(base+d*a.bend*.4+fd*fall*.58,shoulder.y-.055),base,yaw)
 		deform(arms[j],shoulder.lerp(inside,.44),shoulder.lerp(inside,-.105),elbow,glove-aim*.17)

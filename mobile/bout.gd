@@ -36,6 +36,8 @@ var rise_at=-1
 var rising=false
 var clinch_ready=0.0
 var break_t=0.0
+var bell_positions=[Vector2.ZERO,Vector2.ZERO]
+var swapped=false
 var pop_until=0.0
 var rng=RandomNumberGenerator.new()
 
@@ -245,6 +247,59 @@ func knocked(dt,inputs):
 		return
 	fill=maxf(0,fill-dt*.1)
 
+func begin_walkoff():
+	swapped=pair[0].pos.x>pair[1].pos.x
+	for a in pair:
+		bell_positions[a.id]=a.pos
+		a.cancel_hands()
+		a.break_pose=0
+		a.clinch_t=-1
+		a.clinch_role=0
+		a.rock_left=0
+		a.hang=0
+		a.daze=0
+		a.guard=0
+		a.vel=Vector2.ZERO
+
+func walkoff():
+	var a=pair[0]
+	var b=pair[1]
+	var radius=maxf(1.03,(a.profile.body_radius+b.profile.body_radius)*.5+.18)
+	var lane=Vector2.LEFT if swapped else Vector2.RIGHT
+	var arrive=Boxer.curve(break_t/2.1)
+	var left=bell_positions[0].lerp(-lane*radius,arrive)
+	var right=bell_positions[1].lerp(lane*radius,arrive)
+	var half=(right-left)*.5
+	var mid=(left+right)*.5
+	if break_t>=2.75:
+		# If the fighters changed sides, orbit the touch point before separating.
+		var turn=Boxer.curve((break_t-2.75)/1.5) if swapped else 1.0
+		var depart=Boxer.curve((break_t-(4.25 if swapped else 2.75))/1.66)
+		half=Vector2.from_angle(PI*(1-turn))*lerpf(radius,3.28,depart)
+	var clearance=minf(radius,(a.profile.body_radius+b.profile.body_radius)*.5+.03+.16*Boxer.curve(break_t/.38))
+	if half.length()<clearance:
+		half=(half.normalized() if half.length_squared()>.00001 else lane)*clearance
+	var room=(Boxer.LIMIT-half.abs()).max(Vector2.ZERO)
+	mid=mid.clamp(-room,room)
+	var touch=Boxer.curve((break_t-2.10)/.22)*(1-Boxer.curve((break_t-2.45)/.24))
+	for p in pair:
+		var sign_side=1-2*p.id
+		var goal=mid-half*sign_side
+		p.vel=(goal-p.pos)/DT
+		p.pos=goal
+		var toward=half.normalized()*sign_side
+		p.dir=p.dir.rotated(clampf(p.dir.angle_to(toward),-7*DT,7*DT))
+		p.break_pose=touch
+		p.hang_w=move_toward(p.hang_w,0,DT*5)
+		p.slip=p.slip.move_toward(Vector2.ZERO,DT*2)
+		p.lean=move_toward(p.lean,0,DT*2)
+		p.tilt=move_toward(p.tilt,0,DT*2)
+		p.gait=Boxer.sat(p.vel.length()/2.45)
+		p.walk+=DT*(2+p.vel.length()*4.3)
+		p.footwork(notify)
+		p.pose(now,pair[1-p.id].profile.head_height)
+		p.separate_limbs(mid,toward,touch)
+
 func constrain():
 	var a=pair[0]
 	var b=pair[1]
@@ -384,11 +439,7 @@ func tick(inputs):
 					phase="break"
 					wait=6.5
 					break_t=0.0
-					for a in pair:
-						a.break_pose=0.0
-						a.attack=-1
-						a.queued=-1
-						a.guard=0.0
+					begin_walkoff()
 					pop="ПЕРЕРЫВ"
 					status=("Ничья" if absf(diff)<=.001 else label(best)+" берёт раунд")+"  ·  +24 здоровья"
 					changed.emit()
@@ -397,28 +448,7 @@ func tick(inputs):
 		"break":
 			wait-=DT
 			break_t+=DT
-			var touching=break_t>=2.15 and break_t<2.65
-			for a in pair:
-				a.attack=-1
-				a.queued=-1
-				a.guard=0.0
-				var target:Vector2
-				var speed:float
-				if break_t<2.65:
-					target=Vector2(-.34 if a.id==0 else .34,0.0)
-					speed=3.8 if break_t<2.15 else 0.0
-				else:
-					target=Vector2(-3.28 if a.id==0 else 3.28,0.0)
-					speed=4.2 if break_t<4.2 else 0.0
-				var offset=target-a.pos
-				var desired=offset.normalized()*minf(speed,offset.length()*2.4) if speed>0.0 and offset.length()>.025 else Vector2.ZERO
-				a.vel=a.vel.move_toward(desired,12.0*DT)
-				a.pos+=a.vel*DT
-				var look=Vector2(-a.pos.x,0.0).normalized()
-				if look.length()>.1: a.dir=a.dir.slerp(look,1.0-exp(-DT*8.0)).normalized()
-				a.break_pose=Boxer.curve(minf(1.0,(break_t-2.11)/.13)) if touching else (1.0-Boxer.curve((break_t-2.49)/.16) if break_t>=2.49 and break_t<2.65 else 0.0)
-				a.footwork(notify)
-				a.pose(now,pair[1-a.id].profile.head_height)
+			walkoff()
 			if wait<=0: begin(true)
 		"ko":
 			wait+=DT

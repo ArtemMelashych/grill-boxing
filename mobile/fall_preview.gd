@@ -23,7 +23,7 @@ func setup():
 	rope_review="rise" in OS.get_cmdline_user_args()
 	capture="capture" in OS.get_cmdline_user_args()
 	if "slow" in OS.get_cmdline_user_args(): Engine.time_scale=.5
-	start(3 if rope_review else (0 if capture else 4))
+	start(4 if "hook" in OS.get_cmdline_user_args() else 5 if "bell" in OS.get_cmdline_user_args() else (3 if rope_review else (0 if capture else 4)))
 
 func start(index):
 	scene_id=index
@@ -38,8 +38,16 @@ func start(index):
 		a.pos+=offset
 		for i in 2: a.feet[i]+=Vector3(offset.x,0,0)
 		a.pose(game.now,1.97)
+	if index==4: game.pair[0].energy=51.0
+	if index==5:
+		game.remaining=.45
+		for a in game.pair:
+			a.dir=Vector2(2*a.id-1,0)
+			a.pos=Vector2(4.02-a.id*1.52,1.88)
+			for j in 2: a.feet[j]=a.xyz(a.pos+(a.dir*.292+a.dir.orthogonal()*.2)*(2*j-1),0)
+			a.pose(game.now,1.97)
 	game.pair[1].hp=11 if index in [0,1,3] else (70 if index==2 else 2)
-	DisplayServer.window_set_title("Grill Boxing ? Rope recovery   |   %d/5   %s   |   1-5   S slow   Space pause"%[index+1,["Recovery","Mid-step","Direct KO","Ropes","Charged right"][index]])
+	DisplayServer.window_set_title("Grill Boxing ? Rope recovery   |   %d/6   %s   |   1-6   S slow   Space pause"%[index+1,["Recovery","Mid-step","Direct KO","Ropes","Charged right","Round bell"][index]])
 
 func strike(hand):
 	var a=game.pair[0]
@@ -61,13 +69,33 @@ func strike(hand):
 func _physics_process(_dt):
 	if not app or paused: return false
 	if game.phase=="pause": game.begin()
+	if scene_id==5:
+		var rest={move=Vector2.ZERO,hand=-1,block=false}
+		game.tick([rest,rest])
+		frame+=1
+		if capture and slot<16 and frame>=[45,82,160,235,304,330,342,370,405,440,478,520,560,610,690,780][slot]:
+			snap(slot/4,slot%4)
+			slot+=1
+		if frame>=810:
+			if capture:
+				sheet.save_png(ProjectSettings.globalize_path("res://../../cache/bell.png"))
+				return true
+			start(4)
+		return false
 	if scene_id==4:
 		var idle={move=Vector2.ZERO,hand=-1,block=false}
 		var right={move=Vector2.ZERO,hand=1 if frame==390 else -1,block=false,hold_right=frame<390,release_right=frame==390}
 		game.tick([right,idle])
 		frame+=1
+		if capture and slot<16 and frame>=[5,45,95,380,391,393,395,397,399,401,403,405,410,420,435,455][slot]:
+			snap(slot/4,slot%4)
+			slot+=1
+		if capture and frame==470:
+			sheet.save_png(ProjectSettings.globalize_path("res://../../cache/hook.png"))
+			print("Hook result ",game.phase," ",game.pair[1].hp)
+			return true
 		if frame==520: print("Charged hook: ",game.phase," hp=",game.pair[1].hp)
-		if frame>=610: start(0)
+		if frame>=610: start(5)
 		return false
 	if frame==35 or (frame==63 and scene_id in [1,3]):
 		var a=game.pair[0]
@@ -117,6 +145,6 @@ func snap(row,col):
 
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]: start(event.keycode-KEY_1)
+		if event.keycode in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6]: start(event.keycode-KEY_1)
 		if event.keycode==KEY_S: Engine.time_scale=.5 if Engine.time_scale==1 else 1.0
 		if event.keycode==KEY_SPACE: paused=not paused

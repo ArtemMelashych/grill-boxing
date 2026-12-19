@@ -8,6 +8,7 @@ const START = [.064,.162,.176]
 const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
 const REACH = [1.51,1.389,1.115]
+const CHARGE_MIN = 50.0
 const COST = [8,13,16]
 # Base damage of a clean jab, hook and uppercut: a fight takes a dozen or more clean shots.
 const POWER = [4.3,7.4,8.6]
@@ -38,6 +39,9 @@ var fall_length = .68
 var support = 0
 var rock_turn = 0.0
 var windup = 0.0
+var hook_level=0.0
+var shoulder_drive=0.0
+var hip_drive=0.0
 const DAZE = .95
 # The first part of the stagger: forced steps back, no punching.
 const DAZE_BACK = .6
@@ -142,6 +146,7 @@ var clinch_t := -1.0
 var clinch_role := 0
 var break_pose := 0.0
 var charging_right := false
+var held_right_last_tick := false
 var charge_time := 0.0
 var charge_start_energy := 0.0
 var charge_w := 0.0
@@ -252,12 +257,14 @@ func advance(b,input,now,emit):
 		# Tired punches take longer to extend and recover.
 		var rate=1.0
 		if charged_attack and contact<0 and t<LAND[1]:
-			rate=1.02+.72*sat((t-START[1])/(LAND[1]-START[1]))
+			rate=1.16+1.62*sat((t-START[1])/(LAND[1]-START[1]))
 		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*rate
+		if charged_attack and previous_t<LAND[1]: t=minf(t,LAND[1])
 		if t>=END[attack]:
 			attack=-1
 			t=0
 			contact=-1
+			if charged_attack: charge_w=0
 			charged_attack=false
 	if now>until:
 		queued=-1
@@ -267,7 +274,9 @@ func advance(b,input,now,emit):
 	held=held+DT if blocking else 0.0
 	guard=sat(guard+DT*(9 if blocking else -9))
 	var wants_charge=bool(input.get("hold_right",false))
-	if wants_charge and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>=96.0:
+	var began_hold=wants_charge and not held_right_last_tick
+	held_right_last_tick=wants_charge
+	if began_hold and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>CHARGE_MIN:
 		charging_right=true
 		charge_time=0.0
 		charge_start_energy=energy
@@ -276,7 +285,6 @@ func advance(b,input,now,emit):
 		if wants_charge and not blocking and not stun and not hanging and queued<0:
 			charge_time=minf(4.5,charge_time+DT)
 			charge_w=.8*curve((charge_time-.11)/.55)+.2*curve((charge_time-.66)/2.34)
-			if charge_time<=3.0: energy=maxf(0.0,energy-2.0*DT)
 			regen=.18
 		else:
 			charging_right=false
@@ -298,10 +306,12 @@ func advance(b,input,now,emit):
 		t=0
 		contact=-1
 	if queued>=0 and attack<0 and not blocking and not stun and not backing and not hanging and guard<.2:
+		queued_charge=queued_charge and queued==1 and energy>CHARGE_MIN
 		var energy_cost=COST[queued]+(27 if queued_charge else 0)
 		if energy>=energy_cost:
 			attack=queued
 			charged_attack=queued_charge
+			if charged_attack: charge_w=0.0
 			previous_t=0
 			t=START[1] if charged_attack else 0
 			contact=-1
@@ -338,7 +348,7 @@ func advance(b,input,now,emit):
 
 func release_charge(now):
 	queued=1
-	queued_charge=charge_time+0.00001>=3.0 and charge_start_energy>=96.0 and energy>=85.0
+	queued_charge=charge_time+0.00001>=3.0 and charge_start_energy>CHARGE_MIN and energy>CHARGE_MIN
 	until=now+.24
 	charging_right=false
 	charge_time=0.0
@@ -368,6 +378,25 @@ func footwork(emit):
 		var f=feet[i]
 		feet[i]=xyz(pos+(Vector2(f.x,f.z)-pos).limit_length(.668),f.y)
 
+# Keep joint centres on this side of the midpoint and inside the rope padding.
+static func joint_limit(point,margin):
+	var bounds=ROPE-Vector2.ONE*margin
+	return xyz(Vector2(point.x,point.z).clamp(-bounds,bounds),maxf(0,point.y))
+
+func separate_limbs(mid,toward,touch):
+	var plane=xyz(mid,0)
+	var n=xyz(toward,0)
+	for j in 2:
+		var glove=fists[j]
+		var radius=profile.glove_radius*1.1
+		if j==0:
+			glove=glove.lerp(xyz(mid-toward*radius,1.42),touch)
+		glove-=n*maxf(0,(glove-plane).dot(n)+radius)
+		fists[j]=joint_limit(glove,radius+.06)
+		var boot=feet[j]
+		boot-=n*maxf(0,(boot-plane).dot(n)+.32)
+		feet[j]=joint_limit(boot,.38)
+
 func pose(now,target_height):
 	var h=maxi(0,attack)
 	var u=t if attack>=0 else 0.0
@@ -377,6 +406,19 @@ func pose(now,target_height):
 	if attack>=0 and contact>=0:
 		ext=maxf(.16,curve((contact-start)/(land-start)))*(1-curve((u-contact)/(END[h]-contact)))
 	wind=curve(u/start) if u<start else 1-curve((u-start)/.11)
+	var loaded=charged_attack and attack==1
+	var progress=0.0
+	var follow=0.0
+	shoulder_drive=0
+	hip_drive=0
+	if loaded:
+		var stop=contact if contact>=0 else land
+		progress=sat((minf(u,stop)-start)/(land-start))
+		follow=1-curve((u-stop-.023)/.26)
+		hip_drive=curve((u-start)/.108)*follow
+		shoulder_drive=curve((u-start-.014)/.146)*follow
+		ext=progress*progress*follow
+		wind=0
 	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
@@ -389,7 +431,8 @@ func pose(now,target_height):
 		bend-=.13*unsteady*cos(u_rock*8)
 		flex-=.115*unsteady
 		y=.81+flex
-	windup=charge_w*(1-curve((u-start)/.143)) if charged_attack and contact<0 else (0.0 if charged_attack else charge_w)
+	hook_level=follow if loaded else curve(charge_w/.78)
+	windup=1-curve((u-start)/.135) if loaded else charge_w
 	if windup>0:
 		bend-=.115*windup
 		y-=.065*windup
@@ -404,7 +447,14 @@ func pose(now,target_height):
 		var front=.555-.14*s*(1-guard)+.025*guard-dodge*.81-(wind*.149 if punching else 0.0)-lean*.69
 		var side=s*(.418-.224*guard)+.038*sin(now*4+id)
 		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
-		if punching:
+		if loaded and i==1:
+			# The glove trails the shoulder, then cuts across the target at full speed.
+			var travel=progress*progress
+			var arc_out=4*progress*(1-progress)
+			front=lerpf(front,lerpf(-.78,arc,travel)+.17*arc_out,follow)
+			side=lerpf(side,lerpf(.69,.055,travel)+.31*arc_out,follow)
+			height=lerpf(height,lerpf(1.56,target_height+.045,progress)+.115*arc_out,follow)
+		elif punching:
 			var target=target_height+.045
 			match h:
 				0:
@@ -421,12 +471,16 @@ func pose(now,target_height):
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		height-=.53*unsteady
-		if i==1 and windup>0:
+		if i==0 and windup>0:
+			front=lerpf(front,.51,windup)
+			side=lerpf(side,-.21,windup)
+			height=lerpf(height,1.79,windup)
+		if i==1 and windup>0 and not loaded:
 			front=lerpf(front,-.78,windup)
 			side=lerpf(side,.69,windup)
 			height=lerpf(height,1.56+.014*sin(now*23)*float(charge_time>=3),windup)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
-	if windup>0:
+	if windup>0 or loaded:
 		var margin=ROPE-Vector2.ONE*(profile.glove_radius+.025)
 		fists[1].x=clampf(fists[1].x,-margin.x,margin.x)
 		fists[1].z=clampf(fists[1].z,-margin.y,margin.y)
@@ -565,9 +619,7 @@ func resolve(b,c,now,emit):
 		last_hit=now
 		score+=power
 		emit.call("hit",b,hard)
-		if charged:
-			charged_attack=false
-			charge_w=0.0
+		if charged: charge_w=0.0
 	if c.block and not b.rocked and previous_hp>ROCK_HP and b.hp>0 and b.hp<=ROCK_HP:
 		b.start_rock()
 	lean_recoil(b,impulse,h,c.block)
