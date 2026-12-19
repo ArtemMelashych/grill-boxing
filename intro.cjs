@@ -1,0 +1,120 @@
+const style=`
+#status {
+ position:fixed;inset:0;visibility:visible;overflow:hidden;z-index:5;
+ color:#fff1cd;background:#0b0c16;isolation:isolate;
+ font-family:system-ui,-apple-system,sans-serif;
+ transition:opacity .42s ease;
+}
+#status::before {
+ content:"";position:absolute;inset:-8%;z-index:-2;
+ background:url(faceoff.jpg) center/cover;filter:blur(24px) brightness(.32);
+}
+#poster {
+ position:absolute;inset:0;margin:auto;width:min(100vw,177.7vh);aspect-ratio:1672/941;
+ background:url(faceoff.jpg) center/contain no-repeat;z-index:-1;
+}
+@media(min-aspect-ratio: 18/10){
+ #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+}
+#poster::after{
+ content:"";position:absolute;inset:0;
+ background:linear-gradient(transparent 69%,#08091370 88%,#080913b0);
+}
+#status.leaving{opacity:0;pointer-events:none}
+#meter{position:absolute;top:82%;width:min(44vw,76vh);left:50%;transform:translateX(-50%);z-index:2}
+#meter header{display:flex;align-items:baseline;justify-content:space-between;font-size:clamp(11px,2.95vh,23px);font-weight:900;letter-spacing:.11em;text-transform:uppercase;text-shadow:0 2px 6px #000}
+#percent{font-size:1.28em;letter-spacing:.01em;color:#ffda69;font-variant-numeric:tabular-nums;font-style:italic}
+#track{position:relative;margin-top:1.2vh;transform:skewX(-13deg);padding:3px;border:1px solid #ffdb8599;background:#080912ed;border-radius:4px;box-shadow:0 4px 14px #0009}
+#rail{height:clamp(6px,1.55vh,14px);background:#343142;overflow:hidden;border-radius:2px}
+#fill{height:100%;width:0;position:relative;background:linear-gradient(90deg,#ff4514,#ff9f12 62%,#ffe482);box-shadow:0 0 12px #ff5e00;transition:width .18s linear}
+#fill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 18px,#5a10073d 18px 20px)}
+#rail::after{content:"";position:absolute;inset:3px;background:linear-gradient(105deg,transparent 32%,#fff8 50%,transparent 68%) 150% 0/250% 100%;animation:shine 1.65s linear infinite}
+@keyframes shine{to{background-position:-50% 0}}
+#embers{position:absolute;inset:0;pointer-events:none}
+#embers i{position:absolute;bottom:-4%;width:3px;height:5px;border-radius:100%;background:#ffda77;box-shadow:0 0 7px 2px #ff5317;animation:rise 4s infinite linear}
+#embers i:nth-child(even){background:#b4edff;box-shadow:0 0 7px 2px #258cff}
+@keyframes rise{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vw,-47vh) rotate(130deg) scale(.25)}}
+#turn{display:none}
+@media(orientation:portrait){
+ #poster{width:100%;bottom:18%;mask-image:linear-gradient(transparent,#000 6%,#000 90%,transparent)}
+ #meter{width:78vw;top:59%}
+ #meter header{font-size:clamp(13px,3.8vw,22px)}
+ #turn{display:block;position:absolute;bottom:17%;width:100%;text-align:center;font-size:4vw;font-weight:600}
+}
+#status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
+#status.failed #meter,#status.failed #turn{display:none}
+@media(prefers-reduced-motion:reduce){#embers,#rail::after{display:none}#fill,#status{transition:none}}
+`;
+const content=`
+<div id="status">
+ <div id="poster" role="img" aria-label="Grill Boxing"></div>
+ <div id="embers" aria-hidden="true"></div>
+ <div id="meter">
+  <header><span id="phase">Загрузка</span><span id="percent">0%</span></header>
+  <div id="track"><div id="rail" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div></div>
+ </div>
+ <div id="turn">Поверните телефон горизонтально</div>
+ <div id="status-notice" role="alert"></div>
+</div>
+<script>
+const splash=document.getElementById('status');
+const phaseText=document.getElementById('phase');
+const pct=document.getElementById('percent');
+const fill=document.getElementById('fill');
+const rail=document.getElementById('rail');
+const embers=document.getElementById('embers');
+for(let i=0;i<24;i++){
+ const spark=document.createElement('i');
+ spark.style.left=((i%2?0:65)+Math.random()*34)+'%';
+ spark.style.animationDuration=(2.7+Math.random()*3)+'s';
+ spark.style.animationDelay=(-Math.random()*6)+'s';
+ embers.append(spark);
+}
+function reportProgress(current,total){
+ if(!(total>0))return;
+ const value=Math.min(100,Math.floor(current*100/total));
+ pct.textContent=value+'%';
+ fill.style.width=value+'%';
+ rail.setAttribute('aria-valuenow',value);
+ if(value===100)phaseText.textContent='Готовим ринг';
+}
+function dismiss(){
+ reportProgress(1,1);
+ // Let the canvas present its first frames before removing the cover.
+ let frames=0;
+ function reveal(){
+  if(++frames<5)return requestAnimationFrame(reveal);
+  splash.classList.add('leaving');
+  setTimeout(()=>splash.remove(),450);
+ }
+ requestAnimationFrame(reveal);
+}
+function failed(error){
+ console.error(error);
+ splash.classList.add('failed');
+ const msg=document.getElementById('status-notice');
+ msg.style.display='block';
+ msg.textContent='Не удалось загрузить игру. Обновите страницу.\\n'+String(error?.message||error);
+}
+</script>
+<script src="index.js" onerror="failed('index.js')"></script>
+`;
+module.exports=html=>{
+ const start=html.indexOf('<div id="status">');
+ const end=html.indexOf('<script>',start);
+ const config=html.slice(end).match(/const GODOT_CONFIG = .*?;\s*const GODOT_THREADS_ENABLED = .*?;/);
+ const tail=html.indexOf('</script>',end);
+ if(start<0||!config||tail<0)throw Error('Unexpected Godot HTML template');
+ return html.slice(0,start)
+ .replace('<title>', '<link rel="preload" as="image" href="faceoff.jpg" fetchpriority="high">\n<title>')
+ .replace(/#status, #status-splash,[\s\S]*?<\/style>/,style+'</style>')+content+`
+<script>
+${config[0]}
+try {
+ const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});
+ if(missing.length)throw Error(missing.join(', '));
+ const engine=new Engine(GODOT_CONFIG);
+ engine.startGame({onProgress:reportProgress}).then(dismiss,failed);
+} catch(error){failed(error)}
+`+html.slice(tail);
+};

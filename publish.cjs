@@ -11,9 +11,6 @@ const html=fs.readFileSync(path.join(src,'index.html'),'utf8').replace('lang="en
 <link rel="manifest" href="game.webmanifest">
 <style>
 body{background:#101428;overscroll-behavior:none}
-#status{background:radial-gradient(ellipse,#303956,#101428)}
-#status-splash{width:min(36vw,39vh);height:auto;border-radius:22%}
-#status-progress{accent-color:#ffcc49;width:min(64vw,400px)}
 #screen{position:fixed;left:calc(50% - min(20vh,11.25vw));top:calc(min(7vh,3.94vw) + 1px);transform:translate(-50%,-50%);border:1px solid #ffffff55;border-radius:23%;background:#101428f5;width:min(8.35vh,4.7vw);height:min(8.35vh,4.7vw);padding:min(1.7vh,.95vw);color:#ffcc49;cursor:pointer;touch-action:manipulation}
 #screen svg{display:block;width:100%;height:100%}
 #screen:before{content:"";position:absolute;inset:-5px}
@@ -52,5 +49,5 @@ body{background:#101428;overscroll-behavior:none}
  document.addEventListener('webkitfullscreenchange',update);
 })();
 </script></body>`);
-fs.writeFileSync('index.html',html);
+fs.writeFileSync('index.html',require('./intro.cjs')(html));
 fs.writeFileSync('game.webmanifest',JSON.stringify({name:'Grill Boxing',short_name:'Grill Boxing',lang:'ru',scope:'./',start_url:'./',display:'standalone',orientation:'landscape',background_color:'#101428',theme_color:'#101428',icons:[{src:'index.icon.png',sizes:'512x512',type:'image/png'}]},null,2));
