@@ -188,11 +188,21 @@ func deform(node,start,root,joint,tip):
 	node.set_instance_shader_parameter("joint",joint)
 	node.set_instance_shader_parameter("tip",tip)
 
+# Turn a point around the vertical axis through the fighter.
+static func spun(p,base,angle):
+	if not angle: return p
+	var c=B.xyz(base,p.y)
+	return c+(p-c).rotated(Vector3.UP,angle)
+
 func draw(a,game,jaw):
 	select(a.profile)
 	var k=a.profile.model_index
 	var now=game.now
-	var fall=B.curve(a.down/(1.39 if a.over else .67))
+	# A hooked fighter spins upright first, then goes down.
+	var fall=B.curve((a.down-(.32 if a.twist else 0.0))/(1.39 if a.over else .67))
+	var yaw=a.twist*B.curve(a.down/.5)
+	# How far into the spin (0..1..0): arms fly out, feet lag behind the hips and cross.
+	var whirl=sin(PI*B.sat(a.down/.5)) if a.twist else 0.0
 	var ground=-.66 if a.cleared else 0.0
 	var fd=a.fall_dir
 	var d=a.dir
@@ -215,8 +225,8 @@ func draw(a,game,jaw):
 	# Shaking off a heavy right: a few quick side-to-side head shakes while backing away.
 	var dazed=B.DAZE-a.daze
 	var shake=sin(PI*B.sat(dazed/B.DAZE))*sin(dazed*27)*(.19 if a.daze>0 else 0.0)
-	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake
-	var hip_yaw=face-.68+turn*.55+.08*a.gait*sin(a.walk+.6)
+	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
+	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	body.position=B.xyz(base,lerpf(a.y,.454,fall)+a.lift)
 	var lean=a.bend*(1-fall)
 	var slip=a.slip*(1-fall)
@@ -273,8 +283,11 @@ func draw(a,game,jaw):
 		if a.down:
 			foot=foot.lerp(B.xyz(base-fd*.51+fd.orthogonal()*s*.26,.13+.38*sin(PI*fall)+s*.1*sin(TAU*fall)),B.curve(a.down/.32))
 			foot.y+=a.lift
+		if a.twist:
+			# Feet turn only half as far as the hips and swap sides mid-spin: the legs tangle.
+			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
 		boots[j].position=foot
-		boots[j].rotation=Vector3(-a.feet[j].y*1.3,face-.22+.27*s+(.38*a.ext if not j else 0.0),-fd.x*fall*1.07)
+		boots[j].rotation=Vector3(-a.feet[j].y*1.3,face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
 		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,a.y-.106-.37*fall+a.lift)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
@@ -290,16 +303,21 @@ func draw(a,game,jaw):
 			var arc=sin(PI*fall)
 			glove=shoulder+B.xyz(fd.orthogonal()*s*(.41+.38*arc)+fd*(-.28 if j else .44),-.31+.77*arc)
 		else: glove.y+=a.lift
+		if a.twist:
+			# Arms go round with the body and swing out like a spinning top.
+			glove=glove.lerp(shoulder+B.xyz(side*s*.62,-.12),whirl*.8)
+			shoulder=spun(shoulder,base,yaw)
+			glove=spun(glove,base,yaw)
 		var axis=shoulder.direction_to(glove)
 		var wrist=glove-axis*.216
-		var pole=B.xyz(side*s*.76-d*.48,-1)
+		var pole=B.xyz(side*s*.76-d*.48,-1).rotated(Vector3.UP,yaw)
 		if up: pole=pole.lerp(B.xyz(side,.22),up)
 		if active and upper: pole=pole.lerp(B.xyz(-d*.27,-1),B.sat(a.wind+a.ext))
 		pole= pole.slide(axis).normalized()
 		var elbow=shoulder.lerp(wrist,.49)+pole*sqrt(maxf(.003,.506*.506-shoulder.distance_squared_to(wrist)*.25))*(1-fall)
 		elbow.y=maxf(ground+.126,elbow.y)
 		var aim=elbow.direction_to(glove)
-		var inside=B.xyz(base+d*a.bend*.4+fd*fall*.58,shoulder.y-.055)
+		var inside=spun(B.xyz(base+d*a.bend*.4+fd*fall*.58,shoulder.y-.055),base,yaw)
 		deform(arms[j],shoulder.lerp(inside,.44),shoulder.lerp(inside,-.105),elbow,glove-aim*.17)
 		gloves[j].position=glove
 		gloves[j].basis=Basis(Quaternion(Vector3.BACK,aim))*Basis(Vector3.BACK,s*.54+(-1.42*a.ext if active and upper else up*.62))

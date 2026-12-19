@@ -74,6 +74,8 @@ var cleared := false
 var fall_dir := Vector2.ZERO
 var launch_dir := Vector2.ZERO
 var spin := 1
+# Knockout by a hook: one full turn on the spot before going down (radians, signed).
+var twist := 0.0
 
 static func sat(x):
 	return clampf(x,0,1)
@@ -292,24 +294,26 @@ func lean_recoil(b,impulse,h,block):
 	b.vel+=dir*impulse+dir.orthogonal()*(impulse*.44 if h==1 and not block else 0.0)
 	vel-=dir*.33
 
+# The finishing punch decides the fall. Nobody is thrown out of the ring any more:
+# jab - slumps down almost on the spot; hook - spins round once, then drops;
+# uppercut - lifted a little up and back, lands on the back.
 func launch(axis,power,h):
 	launch_dir=(axis-axis.orthogonal()*clampf(axis.cross(vel)*.065,-.19,.19)).normalized()
 	fall_dir=launch_dir
-	over=h!=0 and power>=13
+	over=false
 	spin=1 if h else -1
-	var speed=5.8 if h else 4.7
-	vertical=3.64
-	if over:
-		var dist=INF
-		for i in 2:
-			if absf(launch_dir[i])>.000001:
-				dist=minf(dist,(signf(launch_dir[i])*[4.66,2.57][i]-pos[i])/launch_dir[i])
-		var force=sat((power-13)/7)
-		vertical=8.15+.45*force+.42*sat((dist-5)/4)
-		var air=(vertical+sqrt(vertical*vertical+2*9.81*.66))/9.81
-		speed=(dist+1.6+.64*force+1.86*curve((dist-2.2)/7))*.15/(1-exp(-.15*air))
-	if h==2: vertical+=.56
-	vel=launch_dir*speed
+	twist=0.0
+	match h:
+		0:
+			vel=launch_dir*1.2
+			vertical=0.0
+		1:
+			twist=TAU*spin
+			vel=launch_dir*1.1
+			vertical=1.1
+		_:
+			vel=launch_dir*2.0
+			vertical=4.3
 
 func fly(emit):
 	down+=DT
@@ -333,6 +337,7 @@ func fly(emit):
 	lift+=vertical*DT
 	if lift<0:
 		if vertical< -2: emit.call("land",self,false)
+		landed=true
 		lift=0
 		vertical=-.22*vertical if vertical< -1 else 0.0
 	pos+=vel*DT
