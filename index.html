@@ -151,6 +151,15 @@ body{background:#101428;overscroll-behavior:none}
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
 window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+// Some mobile browsers report the new orientation before the viewport has settled.
+// Re-run Godot's canvas sizing once the physical rotation finishes.
+let turnResizeTimer=0;
+function settleTurn(){
+ clearTimeout(turnResizeTimer);
+ turnResizeTimer=setTimeout(()=>window.dispatchEvent(new Event('resize')),320);
+}
+window.addEventListener('orientationchange',settleTurn,{passive:true});
+if(window.screen?.orientation?.addEventListener)window.screen.orientation.addEventListener('change',settleTurn,{passive:true});
 const safeProbe=document.createElement('div');
 safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
 document.body.append(safeProbe);
@@ -183,9 +192,11 @@ function reportProgress(current,total){
 function dismiss(){
  reportProgress(1,1);
  // Let the canvas present its first frames before removing the cover.
- let frames=0;
+ let frames=0,done=false;
  function reveal(){
+  if(done)return;
   if(++frames<5)return requestAnimationFrame(reveal);
+  done=true;
   const ready=()=>{
    splash.classList.add('playable');
    splash.classList.remove('leaving');
@@ -196,6 +207,9 @@ function dismiss(){
   setTimeout(ready,450);
  }
  requestAnimationFrame(reveal);
+ // Safari may pause animation frames while the phone rotates or changes tabs.
+ // Do not leave the loading cover over an engine that has already started.
+ setTimeout(()=>{if(!done){frames=5;reveal()}},650);
 }
 function failed(error){
  console.error(error);
@@ -228,7 +242,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='f664653559012d6b';
+ const current='6babf49c41ab1a08';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -277,10 +291,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=9107513bcbac8ba6" onerror="failed('index.js')"></script>
+<script src="index.js?v=2c6ce33ec9e2be9f" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":30334452,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31902488,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});

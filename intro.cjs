@@ -91,6 +91,15 @@ const content=`
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
 window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+// Some mobile browsers report the new orientation before the viewport has settled.
+// Re-run Godot's canvas sizing once the physical rotation finishes.
+let turnResizeTimer=0;
+function settleTurn(){
+ clearTimeout(turnResizeTimer);
+ turnResizeTimer=setTimeout(()=>window.dispatchEvent(new Event('resize')),320);
+}
+window.addEventListener('orientationchange',settleTurn,{passive:true});
+if(window.screen?.orientation?.addEventListener)window.screen.orientation.addEventListener('change',settleTurn,{passive:true});
 const safeProbe=document.createElement('div');
 safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
 document.body.append(safeProbe);
@@ -123,9 +132,11 @@ function reportProgress(current,total){
 function dismiss(){
  reportProgress(1,1);
  // Let the canvas present its first frames before removing the cover.
- let frames=0;
+ let frames=0,done=false;
  function reveal(){
+  if(done)return;
   if(++frames<5)return requestAnimationFrame(reveal);
+  done=true;
   const ready=()=>{
    splash.classList.add('playable');
    splash.classList.remove('leaving');
@@ -136,6 +147,9 @@ function dismiss(){
   setTimeout(ready,450);
  }
  requestAnimationFrame(reveal);
+ // Safari may pause animation frames while the phone rotates or changes tabs.
+ // Do not leave the loading cover over an engine that has already started.
+ setTimeout(()=>{if(!done){frames=5;reveal()}},650);
 }
 function failed(error){
  console.error(error);
