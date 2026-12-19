@@ -9,7 +9,8 @@ const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
 const REACH = [1.51,1.389,1.115]
 const COST = [12,22,25]
-const POWER = [8.7,14.8,16.5]
+# Base damage of a clean jab, hook and uppercut: a fight takes a dozen or more clean shots.
+const POWER = [4.3,7.4,8.6]
 const DAZE = .95
 # The first part of the stagger: forced steps back, no punching.
 const DAZE_BACK = .6
@@ -189,7 +190,12 @@ func advance(b,input,now,emit):
 	if attack>=0 and t>=START[attack] and t<START[attack]+DT and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
-	slip=slip.lerp(move.normalized()*(.34 if blocking else 0.0),1-exp(-DT*11))
+	# Punching with a sideways direction held: throws it leaning off to that side.
+	var side_lean=Vector2.ZERO
+	if attack>=0 and move:
+		var lat=move.project(dir.orthogonal())
+		if lat.length()>.3: side_lean=lat.normalized()*.24
+	slip=slip.lerp(move.normalized()*.34 if blocking else side_lean,1-exp(-DT*11))
 	lean_v+=(-87*lean-12*lean_v)*DT
 	lean+=lean_v*DT
 	tilt_v+=(-102*tilt-13*tilt_v)*DT
@@ -229,7 +235,7 @@ func pose(now,target_height):
 	if attack>=0 and contact>=0:
 		ext=maxf(.16,curve((contact-start)/(land-start)))*(1-curve((u-contact)/(END[h]-contact)))
 	wind=curve(u/start) if u<start else 1-curve((u-start)/.11)
-	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.165][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
+	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
 	y=.81+flex
@@ -327,9 +333,12 @@ func resolve(b,c,now,emit):
 		if combo>=3: combo_name=COMBOS.get(",".join(chain.slice(-3).map(func(x): return str(x))),"")
 		if combo>=2 and not combo_name: combo_name=COMBOS.get(",".join(chain.slice(-2).map(func(x): return str(x))),"")
 		# Every clean hit in a chain lands a little harder; a named combination adds more.
-		combo_bonus=(1+.08*mini(combo-1,5))*(1.15 if combo_name else 1.0)
+		combo_bonus=(1+.06*mini(combo-1,5))*(1.1 if combo_name else 1.0)
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
-		b.hp=maxf(0,b.hp-power)
+		# No two punches land the same: a glancing one takes less, a flush one more.
+		power*=randf_range(.75,1.25)
+		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
+		b.hp=maxf(0,b.hp-power) if hard else maxf(b.hp-power,minf(b.hp,1.0))
 		b.pain=now
 		b.chain=[]
 		b.combo=0

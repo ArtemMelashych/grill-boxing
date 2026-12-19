@@ -126,13 +126,23 @@ func floor_fighter(victim):
 	g.pair[0].pos.x=-.8
 	g.pair[1].pos.x=.8
 	var inputs=[frame(),frame()]
-	inputs[1-victim]=frame(Vector2.ZERO,0)
+	inputs[1-victim]=frame(Vector2.ZERO,1)
 	g.tick(inputs)
-	for n in 60: g.tick([frame(),frame()])
+	for n in 110: g.tick([frame(),frame()])
 	return g
 
 func knockdown_tests():
 	var idle=[frame(),frame()]
+	# A jab never floors anyone, even on empty health.
+	var j=Bout.new()
+	j.begin()
+	j.phase="fight"
+	j.pair[1].hp=.5
+	j.pair[0].pos.x=-.8
+	j.pair[1].pos.x=.8
+	j.tick([frame(Vector2.ZERO,0),frame()])
+	for n in 60: j.tick(idle)
+	check(j.phase=="fight" and j.pair[1].received==1 and j.pair[1].hp>0,"jab cannot knock down")
 	# The bot always gets up from its first knockdown, with some health back.
 	var g=floor_fighter(1)
 	check(g.phase=="down" and g.downed==1 and g.pair[1].kneel>.3,"knockdown starts")

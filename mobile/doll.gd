@@ -70,6 +70,10 @@ func upgrade(parts):
 		white.shader=EYE_SHADER
 		meshes[0].material_override=white
 		parts["sclera"+str(j)]=meshes[0]
+		# Iris and pupil glide inside the white; the eye itself stays put on the face.
+		for m in meshes.slice(1): m.set_meta("rest",m.position)
+		parts["pupils"+str(j)]=meshes.slice(1)
+		parts["eye_w"+str(j)]=meshes[0].scale.x
 		# The baked lids were flat discs stretched in y; a soft mound around the eye reads as a real shiner.
 		var socket=parts["socket"+str(j)]
 		for m in socket.find_children("*","MeshInstance3D",false,false): m.hide()
@@ -163,6 +167,8 @@ func add_shawarma(pack,i):
 	var face=sausage.find_child("FaceP%dK0"%i,true,false).duplicate()
 	rename_tag(face,"P%dK0"%i,tag)
 	face.position.y+=FACE_LIFT
+	# The face sits on the outer layer of the wrap, which stands 7 cm proud.
+	face.position.z+=.075
 	# Lavash-coloured nose instead of the sausage's.
 	var dough=StandardMaterial3D.new()
 	dough.albedo_color=Color(.93,.76,.5)
@@ -370,7 +376,6 @@ func draw(a,game,jaw):
 	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
 	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
 	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
-	f.nose.position.y=(1.085 if k==1 else 1.02)+.024*blink+.016*pain-.022*talk
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
 	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-1)
@@ -378,15 +383,16 @@ func draw(a,game,jaw):
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
 		f.Ribbon.rotation.y=.24*sin(now*6)+.22*a.vel.dot(d.orthogonal())
-	f.Face.rotation=Vector3(.011*sin(now*5)-.013*wince,.09*d.x-.16*turn+shake*.6,signf(d.x)*a.hit*.57+.038*sin(now*4)+a.tilt*.29)
+	# The face is printed on the body: it never slides about. Only the pupils look around.
+	var look=Vector2(clampf(.09*d.x-.16*turn+shake*.6+.05*sin(now*.9+id*3),-.3,.3),clampf(-.4*kn+.08*sin(now*.7+id),-.4,.3))
 	if a.strike==2 and not fall: body.rotate_object_local(Vector3.RIGHT,-.235*pain)
 	for j in 2:
 		var s=2*j-1
 		var trauma=a.damage[j]+a.damage[1-j]*.31
 		var swell=B.sat((trauma-.88)/5.2)
 		var eye=f["e"+str(j)]
+		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(look.x,look.y,0)*f["eye_w"+str(j)]*.5
 		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg,.065,1)
-		eye.position.y=1.17+.017*swell
 		var brow=f["brow"+str(j)]
 		brow.position.y=1.273+.028*eye.scale.y+.046*pain-.026*a.wind
 		brow.rotation.z=s*(.17*a.guard-.56*pain-.28*fatigue+.17*a.ext)
