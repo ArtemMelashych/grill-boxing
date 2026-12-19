@@ -39,6 +39,9 @@ var break_t=0.0
 var bell_positions=[Vector2.ZERO,Vector2.ZERO]
 var swapped=false
 var pop_until=0.0
+# Lobby: 0 picking your fighter, 1 picking the opponent, 2 difficulty and start.
+var select=0
+var slide=0.0   # metres the newly picked fighter still has to slide in from the side
 var rng=RandomNumberGenerator.new()
 
 func _init():
@@ -432,7 +435,11 @@ func tick(inputs):
 		return
 	match phase:
 		"intro":
-			for a in pair: a.pose(now,pair[1-a.id].profile.head_height)
+			slide-=slide*(1-exp(-DT*11))
+			for a in pair:
+				a.pos.x=-a.dir.x*2.83+(slide if a.id==select else 0.0)
+				for f in 2: a.feet[f].x=a.pos.x+(2*f-1)*a.dir.x*.33
+				a.pose(now,pair[1-a.id].profile.head_height)
 		"count":
 			var prev=ceili(wait)
 			wait-=DT

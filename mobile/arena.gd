@@ -242,6 +242,15 @@ func update(game,dt,sound):
 	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52)),f)
 	pitch=lerpf(pitch,.27+.44*align+.044*depth+.18*ko,1-exp(-dt*7))
 	boom=lerpf(boom,distance*(1-.053*align)+1.28*ko+.49+(1.85+maxf(0,down.lift)*.7+depth*.44 if down.over else 0.0),f)
+	if game.phase=="intro" and game.select<2:
+		# Lobby close-up: the fighter being picked fills one half, his card the other.
+		var p=game.pair[game.select]
+		var side=1.0 if game.select==0 else -1.0
+		var close=4.35
+		var half_w=close*tan(deg_to_rad(camera.fov)*.5)*aspect
+		focus=focus.lerp(Vector3(-p.dir.x*2.83+side*half_w*.44,1.32,p.pos.y),1-exp(-dt*6))
+		boom=lerpf(boom,close,1-exp(-dt*6))
+		pitch=lerpf(pitch,.12,1-exp(-dt*6))
 	camera.position=focus+Vector3(sin(now*211)*game.shake,boom*sin(pitch)+cos(now*187)*game.shake,boom*cos(pitch))
 	camera.look_at(focus)
 	outside.visible=down.over

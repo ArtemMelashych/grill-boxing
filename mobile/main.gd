@@ -82,13 +82,23 @@ func _notification(what):
 
 func action(key):
 	match key:
+		"next":
+			game.select=mini(2,game.select+1)
+			sound.fx("beep",1.2)
+		"back":
+			game.select=maxi(0,game.select-1)
+			sound.fx("beep",.9)
+		"prev_fighter": hud.swipe(-1)
+		"next_fighter": hud.swipe(1)
 		"start":
-			if game.phase=="down": game.mash(0)
+			if game.phase=="intro" and game.select<2: action("next")
+			elif game.phase=="down": game.mash(0)
 			else: game.begin()
 		"getup": game.mash(0)
 		"pause": game.pause()
 		"menu":
 			game.phase="intro"
+			game.select=0
 			game.reset()
 			sound.silence()
 			sound.crowd.stop()
@@ -124,7 +134,9 @@ func _input(e):
 			KEY_C: action("comment")
 			KEY_F: action("full")
 			KEY_A,KEY_D,KEY_LEFT,KEY_RIGHT:
-				if game.phase in ["intro","end"]:
+				if game.phase=="intro" and game.select<2: hud.swipe(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1)
+				elif game.phase=="intro" and game.select==2: pass
+				elif game.phase=="end":
 					var slot=int(e.physical_keycode in [KEY_LEFT,KEY_RIGHT])
 					game.choose(slot,game.picks[slot]+(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1))
 			KEY_1,KEY_2,KEY_3:
@@ -132,8 +144,14 @@ func _input(e):
 	elif e is InputEventScreenTouch and e.pressed:
 		pad.touch_active=true
 		if hud.click(e.position): return
+		hud.drag_start(e.position)
 	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
 		if hud.click(e.position): return
+		hud.drag_start(e.position)
+	elif e is InputEventScreenDrag or (e is InputEventMouseMotion and e.device!=InputEvent.DEVICE_ID_EMULATION):
+		hud.drag_move(e.position)
+	elif (e is InputEventScreenTouch and not e.pressed) or (e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION):
+		hud.drag_end()
 	if game.phase in ["count","fight","down"]: pad.handle(e,game.phase in ["fight","down"])
 
 func _physics_process(_dt):

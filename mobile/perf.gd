@@ -55,6 +55,8 @@ func _process(_dt):
 	if frames>=60 and frames<180: sample()
 	if frames==180:
 		finish("menu")
+		g.select=2   # skip the fighter pick steps straight to the bout
+
 		app.action("start")
 	# Countdown, then fighters held close; a strong hit every 40 frames is the heaviest moment.
 	if frames>=420:

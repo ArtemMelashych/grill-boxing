@@ -15,6 +15,7 @@ func run():
 	await shot("menu")
 	app.game.choose(0,2)
 	app.game.choose(1,0)
+	app.game.select=2
 	app.action("start")
 	app.game.phase="fight"
 	app.game.pop=""

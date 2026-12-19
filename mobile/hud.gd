@@ -16,6 +16,108 @@ var styles={}
 var font=ThemeDB.fallback_font
 var bold=FontVariation.new()
 var compact=false
+# Lobby fighter cards, by model index.
+const ROLES=["УНИВЕРСАЛ","СКОРОСТНОЙ","ТАНК","НОКАУТЁР"]
+const ABOUT=[
+	["Ровный во всём: быстрые руки,","крепкий удар, долго не выдыхается."],
+	["Самый быстрый на ринге. Бьёт слабее,","зато чаще и легко уходит от ударов."],
+	["Держит любой удар и не устаёт","до самого гонга. Его не перебить."],
+	["Самый тяжёлый удар. Медленный,","но один супер-хук решает раунд."]]
+var drag_from=-1.0
+var drag=0.0
+var card_anim=0.0
+var card_clock=0
+
+func drag_start(p):
+	if game.phase=="intro" and game.select<2:
+		drag_from=p.x
+		drag=0.0
+
+func drag_move(p):
+	if drag_from>=0:
+		drag=p.x-drag_from
+		queue_redraw()
+
+func drag_end():
+	if drag_from<0: return
+	drag_from=-1.0
+	if absf(drag)>60: swipe(-1 if drag>0 else 1)
+	drag=0.0
+	queue_redraw()
+
+# Swipe left brings the next fighter in from the right, and the other way round.
+func swipe(d):
+	var i=game.select
+	if i>1: return
+	app.action("pick%d:%d"%[i,game.picks[i]+d])
+	card_anim=float(d)
+	game.slide=d*1.7
+
+func ltxt(s,x,y,sz,c=MILK,heavy=true):
+	draw_string(bold if heavy else font,Vector2(x,y+sz*.34).round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,c)
+
+func rtxt(s,x,y,sz,c=MILK):
+	ltxt(s,x-bold.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x,y,sz,c)
+
+func draw_select():
+	var t=Time.get_ticks_msec()
+	card_anim*=exp(-minf(.1,(t-card_clock)/1000.0)*10)
+	card_clock=t
+	var i=game.select
+	var col=BLUE if i==0 else RED
+	var prof=game.roster[game.picks[i]]
+	var k=clampi(prof.model_index,0,3)
+	var s=clampf(minf(area.size.y/600.0,area.size.x/1300.0),.62,1.15)
+	var cw=minf(600*s,area.size.x*.47)
+	var ch=minf(size.y-28,560*s)
+	# Same gap from the screen edge as from the top.
+	var margin=maxf(size.y*.5-ch*.5,size.x-area.end.x if i==0 else area.position.x)
+	var cx=size.x-margin-cw if i==0 else margin
+	var r=Rect2(cx+card_anim*90*s+drag*.3,size.y*.5-ch*.5,cw,ch)   # centred on the full screen height
+	panel(r,Color("0d1228ee"),26,Color(col,.85),2)
+	var mx=r.get_center().x
+	var y=r.position.y
+	var pad_x=r.position.x+30*s
+	var right=r.end.x-30*s
+	txt("ШАГ %d / 2  •  %s"%[i+1,"ВЫБЕРИ БОЙЦА" if i==0 else "ВЫБЕРИ СОПЕРНИКА"],mx,y+30*s,roundi(17*s),LIGHT)
+	txt(game.label(i),mx,y+78*s,roundi(50*s),GOLD,true,roundi(6*s))
+	var role_w=bold.get_string_size(ROLES[k],HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(17*s)).x+36*s
+	panel(Rect2(mx-role_w*.5,y+112*s,role_w,32*s),col,10)
+	txt(ROLES[k],mx,y+128*s,roundi(17*s))
+	for j in 2: txt(ABOUT[k][j],mx,y+(167+j*24)*s,roundi(17*s),MILK,false)
+	var stats=[["СКОРОСТЬ",prof.speed],["СИЛА",prof.power],["ВЫНОСЛИВОСТЬ",prof.stamina],["ДОСЯГАЕМОСТЬ",prof.reach]]
+	for j in 4:
+		var sy=y+(232+j*38)*s
+		ltxt(stats[j][0],pad_x,sy,roundi(15*s),LIGHT)
+		var bar=Rect2(pad_x+170*s,sy-6*s,right-pad_x-230*s,12*s)
+		panel(bar,Color("2a3350"),5)
+		var fill=clampf((stats[j][1]-.6)/.75,.05,1.0)
+		panel(Rect2(bar.position,Vector2(bar.size.x*fill,bar.size.y)),GOLD if fill>.75 else col,5)
+		rtxt("%d"%roundi(stats[j][1]*100),right,sy,roundi(19*s))
+	var damage=lerpf(10.0,20.0,clampf((prof.power-.82)/.48,0,1))
+	var sig=Rect2(pad_x,y+382*s,right-pad_x,66*s)
+	panel(sig,Color("1a2240"),14,Color(GOLD,.5),1)
+	ltxt("СУПЕР-ХУК",sig.position.x+18*s,sig.position.y+21*s,roundi(19*s),GOLD)
+	ltxt("Зажми  П  на 1 секунду и отпусти",sig.position.x+18*s,sig.position.y+46*s,roundi(14*s),LIGHT,false)
+	rtxt("%d урона"%roundi(damage),sig.end.x-18*s,sig.position.y+33*s,roundi(22*s))
+	var by=r.end.y-52*s
+	if i==0:
+		btn("next","ДАЛЕЕ",mx,by,cw-60*s,66*s,GOLD,INK,roundi(30*s))
+	else:
+		btn("back","НАЗАД",r.position.x+30*s+70*s,by,140*s,66*s,Color("242d48"),MILK,roundi(22*s))
+		btn("next","ВЫБРАТЬ",mx+80*s,by,cw-220*s,66*s,GOLD,INK,roundi(30*s))
+	# Fighter side: arrows, dots and a swipe hint.
+	var fx=(area.position.x+r.position.x)*.5 if i==0 else (r.end.x+area.end.x)*.5
+	var span=absf((r.position.x-area.position.x) if i==0 else (area.end.x-r.end.x))
+	var arrow_l="‹" if bold.has_char(8249) else "<"
+	var arrow_r="›" if bold.has_char(8250) else ">"
+	btn("prev_fighter",arrow_l,fx-span*.42,area.get_center().y,64*s,96*s,Color("0d1228b0"),GOLD,roundi(54*s))
+	btn("next_fighter",arrow_r,fx+span*.42,area.get_center().y,64*s,96*s,Color("0d1228b0"),GOLD,roundi(54*s))
+	var count=game.roster.size()
+	for j in count:
+		var dot=Vector2(fx+(j-(count-1)*.5)*26*s,area.end.y-58*s)
+		draw_circle(dot,7*s if j==game.picks[i] else 5*s,GOLD if j==game.picks[i] else Color("ffffff66"))
+	txt("листай свайпом",fx,area.end.y-28*s,roundi(16*s),MILK,true,roundi(5*s))
 
 func setup(owner_node):
 	app=owner_node
@@ -211,7 +313,10 @@ func draw_frame():
 		draw_rect(Rect2(Vector2.ZERO,size),INK)
 		txt("Поверните телефон",x,center,40,GOLD)
 		return
-	for i in 2: draw_corner(i,choosing)
+	if game.phase=="intro" and game.select<2:
+		draw_select()
+		return
+	for i in 2: draw_corner(i,game.phase=="end")
 	panel(Rect2(x-105,y,210,97),INK,17,Color("fbbc51"),2)
 	txt("РАУНД  %d / 3"%game.round_no,x,y+21,18,GOLD)
 	var sec=ceili(game.remaining)
@@ -269,7 +374,15 @@ func draw_frame():
 		for j in 3:
 			var chosen=app.level==j
 			btn("level"+str(j),LEVELS[j],x+(j-1)*difficulty_step,cy-20 if game.phase=="intro" else cy+28*vertical_scale,difficulty_button_w,62 if game.phase=="intro" else 51*vertical_scale,BLUE if chosen else Color("242d48"),MILK,difficulty_size,chosen)
-		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,420 if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
+		var start_x=x
+		var start_w=420.0
+		if game.phase=="intro":
+			# Back sits right beside the start button, like on the pick cards.
+			var row=minf(560.0,w-40.0)
+			btn("back","НАЗАД",x-row*.5+70,cy+61,140,76,Color("242d48"),MILK,24)
+			start_w=row-152.0
+			start_x=x+row*.5-start_w*.5
+		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",start_x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,start_w if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
 	var labels=["ЗВУК ВКЛ" if app.sound.on else "ЗВУК ВЫКЛ","КОММЕНТ. ВКЛ" if app.sound.commentary else "КОММЕНТ. ВЫКЛ","ЭКОНОМИЯ" if app.arena.low else "ГРАФИКА HDR","ПОЛНЫЙ ЭКРАН"]
 	var actions=["sound","comment","quality","full"]
 	var count=3
