@@ -95,6 +95,24 @@ func upgrade(parts):
 	for key in ["nose","mouth"]:
 		for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
 
+# Lacquered leather instead of a flat textured ball; the cuff just gets smooth shading.
+static func upgrade_glove(g):
+	var meshes=g.find_children("*","MeshInstance3D",true,false)
+	meshes.sort_custom(func(x,y): return x.get_aabb().size.z>y.get_aabb().size.z)
+	for m in meshes: smooth(m)
+	var shell=meshes[0]
+	var src=shell.get_active_material(0)
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://glove.gdshader")
+	mat.set_shader_parameter("skin",src.albedo_texture)
+	mat.set_shader_parameter("tint",src.albedo_color)
+	var box=shell.get_aabb()
+	mat.set_shader_parameter("center",box.get_center())
+	mat.set_shader_parameter("extent",box.size*.5)
+	# The cuff sits on the -z end, so the knuckles face +z.
+	mat.set_shader_parameter("forward",1.0)
+	shell.material_override=mat
+
 func _init(pack,i,geo):
 	id=i
 	scene=pack
@@ -119,6 +137,7 @@ func _init(pack,i,geo):
 	for j in 2:
 		boots.append(pack.find_child("Boot%d%d"%[i,j],true,false))
 		gloves.append(pack.find_child("Glove%d%d"%[i,j],true,false))
+		upgrade_glove(gloves[-1])
 		arms.append(limb(true,geo))
 		legs.append(limb(false,geo))
 	stars=pack.find_child("Stars",true,false)

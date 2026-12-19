@@ -34,14 +34,9 @@ func _ready():
 	env.background_mode=Environment.BG_COLOR
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("f3e6ef")
-	env.ambient_light_energy=.36
-	# Filmic curve keeps the white canvas from clipping; a touch of contrast and colour for a TV-fight look.
-	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure=1.2
-	env.tonemap_white=2.6
-	env.adjustment_enabled=true
-	env.adjustment_contrast=1.07
-	env.adjustment_saturation=1.12
+	env.ambient_light_energy=.38
+	# No tone mapping or colour adjustment: in the Compatibility renderer either one adds a
+	# full-screen pass, which measured as about a third of the frame on the GPU.
 	camera.environment=env
 	camera.fov=33
 	camera.far=60
@@ -50,7 +45,7 @@ func _ready():
 	# Ring lights hang overhead: a steep key keeps shadows short and under the fighters.
 	key.rotation_degrees=Vector3(-66,-24,0)
 	key.light_color=Color("fff1db")
-	key.light_energy=.78
+	key.light_energy=.84
 	key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 	# The ring is about 10 m across: a tighter shadow range spends the map's texels on it, so edges come out crisp.
 	key.directional_shadow_max_distance=13
@@ -179,7 +174,7 @@ func sync_fans():
 func quality(enabled):
 	low=enabled
 	key.shadow_enabled=not low
-	key.light_energy=.78 if low else .50
+	key.light_energy=.84 if low else .58
 	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
 	resize()
 
