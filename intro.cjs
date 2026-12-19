@@ -37,7 +37,7 @@ const style=`
 #embers i:nth-child(even){background:#b4edff;box-shadow:0 0 7px 2px #258cff}
 @keyframes rise{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vw,-47vh) rotate(130deg) scale(.25)}}
 #turn{display:none}
-@media(orientation:portrait){
+@media(orientation:portrait) and (pointer:fine){
  #status.playable{display:block;opacity:1;pointer-events:auto}
  #status::before{background-image:url(portrait.jpg)}
  #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg) center 34%/cover no-repeat}
@@ -51,12 +51,28 @@ const style=`
  #phone{transform-origin:32px 32px;animation:rotate-phone 2.8s ease-in-out infinite}
  #status.playable #turn{bottom:max(9%,env(safe-area-inset-bottom))}
 }
-@media(orientation:portrait) and (min-aspect-ratio: 1/2){
+@media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 1/2){
  #poster{background-size:100% 100%}
 }
-@media(orientation:portrait) and (min-aspect-ratio: 3/5){
+@media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 3/5){
  #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
 }
+/* Phones held upright get the landscape game turned a quarter, so nobody is asked to rotate. */
+@media(orientation:portrait) and (pointer:coarse){
+ #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+ /* Godot writes position, top and left inline on the canvas. */
+ #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+ #poster{width:min(100vh,177.7vw)}
+ #meter{width:min(44vh,76vw)}
+ #meter header{font-size:clamp(11px,2.95vw,23px)}
+ #track{margin-top:1.2vw}
+ #rail{height:clamp(6px,1.55vw,14px)}
+ #embers i{animation-name:rise-turned}
+}
+@media(orientation:portrait) and (pointer:coarse) and (max-aspect-ratio: 10/18){
+ #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+}
+@keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
 #status.failed #meter,#status.failed #turn{display:none}
@@ -80,6 +96,8 @@ const content=`
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
+// Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
+window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
 const splash=document.getElementById('status');
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');
@@ -112,7 +130,7 @@ function dismiss(){
    splash.classList.remove('leaving');
    window.dispatchEvent(new Event('grill-ready'));
   };
-  if(matchMedia('(orientation:portrait)').matches)return ready();
+  if(matchMedia('(orientation:portrait) and (pointer:fine)').matches)return ready();
   splash.classList.add('leaving');
   setTimeout(ready,450);
  }
@@ -156,7 +174,7 @@ module.exports=html=>{
  const tail=html.indexOf('</script>',end);
  if(start<0||!config||tail<0)throw Error('Unexpected Godot HTML template');
  return html.slice(0,start)
- .replace('<title>', '<link rel="preload" as="image" media="(orientation:landscape)" href="faceoff.jpg" fetchpriority="high">\n<link rel="preload" as="image" media="(orientation:portrait)" href="portrait.jpg" fetchpriority="high">\n<title>')
+ .replace('<title>', '<link rel="preload" as="image" media="(orientation:landscape),(pointer:coarse)" href="faceoff.jpg" fetchpriority="high">\n<link rel="preload" as="image" media="(orientation:portrait) and (pointer:fine)" href="portrait.jpg" fetchpriority="high">\n<title>')
  .replace(/#status, #status-splash,[\s\S]*?<\/style>/,style+'</style>')+content+`
 <script>
 ${config[0]}

@@ -3,8 +3,8 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<link rel="preload" as="image" media="(orientation:landscape)" href="faceoff.jpg?v=1a02f50d36fa6d71" fetchpriority="high">
-<link rel="preload" as="image" media="(orientation:portrait)" href="portrait.jpg?v=e05f16ae01902605" fetchpriority="high">
+		<link rel="preload" as="image" media="(orientation:landscape),(pointer:coarse)" href="faceoff.jpg?v=1a02f50d36fa6d71" fetchpriority="high">
+<link rel="preload" as="image" media="(orientation:portrait) and (pointer:fine)" href="portrait.jpg?v=e05f16ae01902605" fetchpriority="high">
 <title>Grill Boxing</title>
 		<style>
 html, body, #canvas {
@@ -67,7 +67,7 @@ body {
 #embers i:nth-child(even){background:#b4edff;box-shadow:0 0 7px 2px #258cff}
 @keyframes rise{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vw,-47vh) rotate(130deg) scale(.25)}}
 #turn{display:none}
-@media(orientation:portrait){
+@media(orientation:portrait) and (pointer:fine){
  #status.playable{display:block;opacity:1;pointer-events:auto}
  #status::before{background-image:url(portrait.jpg?v=e05f16ae01902605)}
  #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg?v=e05f16ae01902605) center 34%/cover no-repeat}
@@ -81,12 +81,28 @@ body {
  #phone{transform-origin:32px 32px;animation:rotate-phone 2.8s ease-in-out infinite}
  #status.playable #turn{bottom:max(9%,env(safe-area-inset-bottom))}
 }
-@media(orientation:portrait) and (min-aspect-ratio: 1/2){
+@media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 1/2){
  #poster{background-size:100% 100%}
 }
-@media(orientation:portrait) and (min-aspect-ratio: 3/5){
+@media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 3/5){
  #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
 }
+/* Phones held upright get the landscape game turned a quarter, so nobody is asked to rotate. */
+@media(orientation:portrait) and (pointer:coarse){
+ #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+ /* Godot writes position, top and left inline on the canvas. */
+ #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+ #poster{width:min(100vh,177.7vw)}
+ #meter{width:min(44vh,76vw)}
+ #meter header{font-size:clamp(11px,2.95vw,23px)}
+ #track{margin-top:1.2vw}
+ #rail{height:clamp(6px,1.55vw,14px)}
+ #embers i{animation-name:rise-turned}
+}
+@media(orientation:portrait) and (pointer:coarse) and (max-aspect-ratio: 10/18){
+ #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+}
+@keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
 #status.failed #meter,#status.failed #turn{display:none}
@@ -139,6 +155,8 @@ body{background:#101428;overscroll-behavior:none}
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
+// Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
+window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
 const splash=document.getElementById('status');
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');
@@ -171,7 +189,7 @@ function dismiss(){
    splash.classList.remove('leaving');
    window.dispatchEvent(new Event('grill-ready'));
   };
-  if(matchMedia('(orientation:portrait)').matches)return ready();
+  if(matchMedia('(orientation:portrait) and (pointer:fine)').matches)return ready();
   splash.classList.add('leaving');
   setTimeout(ready,450);
  }
@@ -208,7 +226,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='7c52c9492b3e79fd';
+ const current='a010c8c5386ea5b8';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -257,10 +275,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=b80f1cf0d0e40058" onerror="failed('index.js')"></script>
+<script src="index.js?v=0b2d40ad76d07c82" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":24655396,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":24656500,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});

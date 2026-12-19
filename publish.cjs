@@ -8,10 +8,15 @@ for(const file of ['index.js','index.pck','index.wasm','index.apple-touch-icon.p
 // Capture the engine's own context so a direct iOS gesture can resume it.
 const js=fs.readFileSync('index.js','utf8');
 const hook='GodotAudio.ctx=ctx;';
-if(!js.includes(hook)||!js.includes('return fetch(file).then'))throw Error('Check the integration for this Godot version');
+const size='width=Math.floor(window.innerWidth*scale);height=Math.floor(window.innerHeight*scale)';
+const point='computePosition:function(evt,rect){const canvas=GodotConfig.canvas;';
+if(!js.includes(hook)||!js.includes('return fetch(file).then')||!js.includes(size)||!js.includes(point))throw Error('Check the integration for this Godot version');
 const versions=Object.fromEntries(['index.pck','index.wasm','index.audio.worklet.js','index.audio.position.worklet.js'].map(file=>[file,version(file)]));
 // Only change request URLs. The Godot virtual filesystem needs the original pack name.
+// A phone held upright renders the landscape frame turned 90 degrees (see intro.cjs), so swap the size and map touches back.
 fs.writeFileSync('index.js',js.replace(hook,hook+'window.grillAudio=ctx;')
+ .replace(size,'const turned=window.grillTurn&&window.grillTurn();width=Math.floor((turned?window.innerHeight:window.innerWidth)*scale);height=Math.floor((turned?window.innerWidth:window.innerHeight)*scale)')
+ .replace(point,point+'if(window.grillTurn&&window.grillTurn())return[(evt.clientY-rect.y)*canvas.width/rect.height,(rect.x+rect.width-evt.clientX)*canvas.height/rect.width];')
  .replace('return fetch(file).then',`const revisions=${JSON.stringify(versions)};
 		return fetch(revisions[file]?file+'?v='+revisions[file]:file).then`)
  .replace(/(\$\{loadPath\}\.audio(?:\.position)?\.worklet\.js)/g,match=>match+'?v='+versions[match.replace('${loadPath}','index')]));
