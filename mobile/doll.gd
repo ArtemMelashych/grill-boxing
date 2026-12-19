@@ -382,7 +382,7 @@ func draw(a,game,jaw):
 	# Shaking off a heavy right: a few quick side-to-side head shakes while backing away.
 	var dazed=B.DAZE-a.daze
 	var shake=sin(PI*B.sat(dazed/B.DAZE))*sin(dazed*27)*(.19 if a.daze>0 else 0.0)
-	turn-=.42*a.windup
+	turn=lerpf(turn,-.74,a.windup)
 	shake+=a.rock_turn*(1-maxf(kn,fall))
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
@@ -471,7 +471,7 @@ func draw(a,game,jaw):
 			var swing=B.curve((u-release)/(.98-release))
 			var target=B.xyz(base-fd*(.74 if j else .64)+fd.orthogonal()*s*.29,.16)
 			foot=foot.lerp(target,swing)
-			foot.y+=.13*sin(PI*swing)+.065*swing*(1-B.curve(age/.14))
+			foot.y+=.08*sin(PI*swing)+a.heel_height(j)
 		elif suspended:
 			var step=B.sat((rise-(.02 if j else .24))/.23)
 			foot.y*=1-B.curve(rt/.21)
@@ -495,10 +495,11 @@ func draw(a,game,jaw):
 			foot.z=clampf(foot.z,-2.23,2.23)
 		boots[j].position=foot
 		boots[j].rotation=Vector3(-a.feet[j].y*1.3-(0.0 if j else .9*kn),face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
+		if back: boots[j].rotation.x-=a.heel_height(j)*1.6
 		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
-		if back: knee+=B.xyz(-fd*.17,.21)*sin(PI*B.sat(u/.94))
+		if back: knee+=B.xyz(-fd*.17,.21)*sin(PI*B.sat(u/.94))+B.xyz(fd*.32,.43)*a.heel_height(j)
 		if suspended: knee+=B.xyz(-fd*.21,.045)*slump
 		if kn: knee=knee.lerp(B.xyz(base+d*.47+side*s*.19,.52) if j else B.xyz(base-d*.03+side*s*.17,.09),kn)
 		deform(legs[j],hip,hip.lerp(knee,.38),knee,ankle)
@@ -526,7 +527,11 @@ func draw(a,game,jaw):
 		if suspended:
 			drape=B.curve((rt-.04*j)/.39)*(1-B.curve((rise-.57-.09*j)/.29))
 			var grip=a.rope_grip(s).clamp(-B.ROPE+fd.orthogonal().abs()*.27,B.ROPE-fd.orthogonal().abs()*.27)
-			hook_point=B.xyz(grip+fd*.09*a.rope_load,B.RIG_HEIGHT+.115)
+			var tangent=fd.orthogonal()
+			var offset=(grip-a.pos).dot(tangent)
+			var span=B.ROPE.dot(tangent.abs())-a.pos.dot(tangent)*signf(offset)
+			var weight=1-absf(offset)/maxf(.1,span)
+			hook_point=B.xyz(grip+fd*a.rope_deflection.x*weight,B.RIG_HEIGHT+.115-a.rope_deflection.y*weight)
 			var hanging=hook_point+B.xyz(fd.orthogonal()*s*.16-fd*.32,-.34-.14*bow)
 			glove=glove.lerp(hanging,drape)
 			glove.y+=.31*sin(PI*drape)

@@ -138,7 +138,7 @@ func notify(kind,b,strong):
 			pop="ЗА КАНАТЫ!"
 			cheer=1.6
 		"land":
-			shake=.019*absf(b.vertical) if strong else .136
+			shake=.12*b.landing_energy if b.knockdown_fall else .136
 			cheer=1.65
 	event.emit(kind,b,strong)
 

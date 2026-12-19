@@ -71,14 +71,14 @@ func pause_audio(value):
 	if value: silence()
 	for p in pool+[crowd]: p.stream_paused=value
 
-func fx(key,pitch=1.0):
+func fx(key,pitch=1.0,gain=-3.5):
 	if not on: return
 	var p=pool[cursor]
 	cursor=(cursor+1)%pool.size()
 	if not effects.has(key): effects[key]=load("res://fx/"+key+".wav")
 	p.stream=effects[key]
 	p.pitch_scale=pitch
-	p.volume_db=-3.5
+	p.volume_db=gain
 	p.play()
 
 func clip(key):
@@ -110,10 +110,16 @@ func say(key,priority=false):
 func event(kind,b,strong):
 	if not on: return
 	match kind:
-		"step","swing","rope","gong","clear","land","beep": fx(kind)
+		"step","swing","rope","gong","clear","beep": fx(kind)
+		"hips": fx("land",.9,-9)
+		"land":
+			if b.knockdown_fall:
+				fx("land",.86/sqrt(b.relative_mass()),-4.0+2.0*(b.landing_energy-1))
+				fx("power",.69,-10)
+			else: fx("land")
 		"clinch": fx("block")
 		"knockdown":
-			fx("land")
+			if not b.knockdown_fall: fx("land")
 			say("hurt",true)
 		"rise": fx("clear")
 		"block":

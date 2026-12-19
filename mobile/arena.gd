@@ -81,7 +81,7 @@ func _ready():
 	outside=stage.get_node("Outside")
 	for axis in 2:
 		for s in [-1,1]:
-			var r={axis=axis,s=s,speed=0.0,bend=0.0,at=0.0,mats=[]}
+			var r={axis=axis,s=s,speed=0.0,bend=0.0,sag=0.0,sag_speed=0.0,at=0.0,mats=[]}
 			var half=2.57 if axis==0 else 4.66
 			for i in 4:
 				var rope=MeshInstance3D.new()
@@ -286,12 +286,17 @@ func update(game,dt,sound):
 		sync_fans()
 	for r in ropes:
 		var load_force=0.0
+		var weight=0.0
+		var hanging=null
 		for p in game.pair:
 			var margin=B.LIMIT[r.axis]-r.s*p.pos[r.axis]
 			if p.over and (margin<-.46 or p.lift>1.3): continue
 			var force=B.sat(1-margin/.21)*(.105+.11*B.sat(p.hit*6))
 			# Someone hanging on this rope pulls it out and down.
-			if p.rope_down and p.rope_n[r.axis]==r.s: force=maxf(force,.19*p.rope_load)
+			if p.rope_down and p.rope_n[r.axis]==r.s:
+				hanging=p
+				weight=.18*p.rope_load*p.relative_mass()
+				force=maxf(force,.23*p.rope_load*p.relative_mass())
 			if p.hang_w>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.24*p.hang_w)
 			if force>load_force:
 				load_force=force
@@ -301,8 +306,14 @@ func update(game,dt,sound):
 			var step=minf(elapsed,B.DT)
 			r.speed+=((load_force-r.bend)*288-10*r.speed)*step
 			r.bend+=r.speed*step
+			r.sag_speed+=((weight-r.sag)*245-12*r.sag_speed)*step
+			r.sag+=r.sag_speed*step
 			elapsed-=step
-		for mat in r.mats:
-			mat.set_shader_parameter("pressure",r.bend)
+		if hanging: hanging.rope_deflection=Vector2(r.bend,r.sag)
+		for index in 4:
+			var mat=r.mats[index]
+			var load_ratio=[.08,.33,1.0,.23][index]
+			mat.set_shader_parameter("pressure",r.bend*lerpf(1,load_ratio,B.sat(r.sag*6)))
+			mat.set_shader_parameter("sag",r.sag*load_ratio)
 			mat.set_shader_parameter("center",r.at)
 			if r.axis==1 and r.s>0: mat.set_shader_parameter("fighters",screen)

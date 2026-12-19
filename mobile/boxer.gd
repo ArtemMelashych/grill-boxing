@@ -19,6 +19,19 @@ var rock_start = Vector2.ZERO
 var retreat = Vector2.ZERO
 var step_from = []
 var fall_speed=0.0
+var landing_energy=0.0
+var rope_deflection=Vector2.ZERO
+
+func relative_mass():
+	return [1.0,.88,1.08,1.19][clampi(profile.model_index,0,3)]
+
+func heel_height(j):
+	if not landed or rope_down or not knockdown_fall: return 0.0
+	var age=down-land_time-(.026 if j==support else 0.0)
+	if age<=0: return 0.0
+	var velocity=clampf(1.86*sqrt(landing_energy),1.25,2.38)*(.8 if j==support else 1.0)
+	return maxf(0,age*(velocity-4.905*age))
+
 var rope_down=false
 var rope_load=0.0
 var fall_length = .68
@@ -206,6 +219,7 @@ func advance(b,input,now,emit):
 		input={move=Vector2.ZERO,hand=-1,block=input.block and rock_left<ROCK_WINDOW*.22}
 		queued=-1
 		vel=Vector2.ZERO
+	var previous_t=t
 	var move:Vector2=input.move
 	if clinch_t>=0.0:
 		clinch_t+=DT
@@ -236,7 +250,10 @@ func advance(b,input,now,emit):
 	hit=maxf(0,hit-DT)
 	if attack>=0:
 		# Tired punches take longer to extend and recover.
-		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*(.80 if charged_attack else 1.0)
+		var rate=1.0
+		if charged_attack and contact<0 and t<LAND[1]:
+			rate=1.02+.72*sat((t-START[1])/(LAND[1]-START[1]))
+		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*rate
 		if t>=END[attack]:
 			attack=-1
 			t=0
@@ -258,7 +275,7 @@ func advance(b,input,now,emit):
 	if charging_right:
 		if wants_charge and not blocking and not stun and not hanging and queued<0:
 			charge_time=minf(4.5,charge_time+DT)
-			charge_w=move_toward(charge_w,1.0,DT*5.0)
+			charge_w=.8*curve((charge_time-.11)/.55)+.2*curve((charge_time-.66)/2.34)
 			if charge_time<=3.0: energy=maxf(0.0,energy-2.0*DT)
 			regen=.18
 		else:
@@ -285,7 +302,8 @@ func advance(b,input,now,emit):
 		if energy>=energy_cost:
 			attack=queued
 			charged_attack=queued_charge
-			t=0
+			previous_t=0
+			t=START[1] if charged_attack else 0
 			contact=-1
 			drive=clampf(vel.dot(dir)*.11,-.13,.19)
 			fatigue=energy
@@ -302,7 +320,7 @@ func advance(b,input,now,emit):
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
 	vel=vel.move_toward(move.limit_length()*(0.0 if stun else speed),(15 if move else 19)*DT*(.31 if stun else 1.0)*planted)
-	if attack>=0 and t>=START[attack] and t<START[attack]+DT and gap>1.45:
+	if attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
 	# Punching with a sideways direction held: throws it leaning off to that side.
@@ -371,7 +389,10 @@ func pose(now,target_height):
 		bend-=.13*unsteady*cos(u_rock*8)
 		flex-=.115*unsteady
 		y=.81+flex
-	windup=charge_w*(1-curve(u/.23)) if charged_attack else charge_w
+	windup=charge_w*(1-curve((u-start)/.143)) if charged_attack and contact<0 else (0.0 if charged_attack else charge_w)
+	if windup>0:
+		bend-=.115*windup
+		y-=.065*windup
 	keep_inside_ropes()
 	var shift=Vector2(sin(slip.x),sin(slip.y))
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
@@ -401,10 +422,14 @@ func pose(now,target_height):
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		height-=.53*unsteady
 		if i==1 and windup>0:
-			front=lerpf(front,-.32,windup)
-			side=lerpf(side,.61,windup)
-			height=lerpf(height,1.43+.03*sin(now*23)*float(charge_time>=3),windup)
+			front=lerpf(front,-.78,windup)
+			side=lerpf(side,.69,windup)
+			height=lerpf(height,1.56+.014*sin(now*23)*float(charge_time>=3),windup)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
+	if windup>0:
+		var margin=ROPE-Vector2.ONE*(profile.glove_radius+.025)
+		fists[1].x=clampf(fists[1].x,-margin.x,margin.x)
+		fists[1].z=clampf(fists[1].z,-margin.y,margin.y)
 	if hang_w>0:
 		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
@@ -640,7 +665,7 @@ func begin_fall(axis,ko):
 	if not ko and not knockdown_fall:
 		fall_dir=axis
 		return
-	fall_speed=(1.53 if ko else .94)+minf(.52,impact*.32)
+	fall_speed=(1.68 if ko else 1.06)+minf(.57,impact*.35)/relative_mass()
 	# Choose a clear landing corridor once, including headgear and shoulder width.
 	var best=-INF
 	for n in 64:
@@ -676,10 +701,13 @@ func settle(dt,emit):
 	fall_speed+=gravity*dt
 	var angle=fall_pose*PI*.5+fall_speed*dt
 	fall_pose=sat(angle/(PI*.5))
-	if not hips and fall_pose>=.54: fall_speed*=.83
+	if not hips and fall_pose>=.54:
+		fall_speed*=.9
+		emit.call("hips",self,false)
 	if fall_pose>=1:
 		landed=true
 		land_time=down
+		landing_energy=clampf(relative_mass()*pow(fall_speed/4.15,2),.55,1.65)
 		fall_speed=0
 		emit.call("land",self,false)
 
