@@ -158,12 +158,12 @@ func draw_pad():
 	txt("✦" if font.has_char(10022) else "+",knob.x,knob.y,26)
 	for j in 4:
 		var p=pad.centers[j]
-		var pressed=j in held or [KEY_Q,KEY_E,KEY_Z,KEY_R][j] in pad.keys
+		var pressed=j in held or [KEY_Q,KEY_E,KEY_R,KEY_Z][j] in pad.keys
 		var r=pad.block_radius if j==2 else pad.action_radius
 		draw_circle(p,r+5,Color("07102055"))
-		var idle=Color("263651b8") if j==3 else Color("111a30b8")
+		var idle=Color("263651b8") if j==2 else Color("111a30b8")
 		draw_circle(p,r,GOLD if pressed else idle)
-		draw_arc(p,r,0,TAU,56,MILK if pressed else (Color("9bd7ffdf") if j==3 else Color("ffcc49d0")),3,true)
+		draw_arc(p,r,0,TAU,56,MILK if pressed else (Color("9bd7ffdf") if j==2 else Color("ffcc49d0")),3,true)
 		var color=INK if pressed else MILK
 		var glyph_size=clampi(roundi(r*.49),24,32)
 		var label_size=clampi(roundi(r*.25),13,16)

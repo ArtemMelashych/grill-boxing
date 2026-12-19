@@ -17,12 +17,11 @@ func layout(area):
 	block_radius=action_radius*1.08
 	var y=area.end.y-radius-20
 	stick=Vector2(area.position.x+radius+38,y)
-	var right=area.end.x-block_radius-18
-	var left=right-action_radius-block_radius-18
-	var bottom=area.end.y-block_radius-20
-	var top=bottom-action_radius-block_radius-16
-	# Compact 2x2 action cluster with a real gap between every touch target.
-	centers=[Vector2(left,bottom),Vector2(right,top),Vector2(right,bottom),Vector2(left,top)]
+	# Diamond layout: jab left, hook right, uppercut top, block bottom.
+	# A slightly wider center spacing keeps the larger block target from overlapping.
+	var spacing=action_radius*1.58
+	var center=Vector2(area.end.x-action_radius-spacing-16,area.end.y-block_radius-spacing-20)
+	centers=[center+Vector2(-spacing,0),center+Vector2(spacing,0),center+Vector2(0,spacing),center+Vector2(0,-spacing)]
 
 func clear():
 	move=Vector2.ZERO
@@ -43,13 +42,19 @@ func touch(index,pos,pressed,fight):
 		fingers[index]=-1
 		drag(pos)
 		return
+	var nearest=-1
+	var nearest_dist=INF
 	for j in 4:
-		var touch_radius=block_radius+12 if j==2 else action_radius+12
-		if pos.distance_to(centers[j])<=touch_radius and j not in fingers.values():
-			fingers[index]=j
-			if j==3 and fight: punch=2
-			elif j<2 and fight: punch=j
-			return
+		if j in fingers.values(): continue
+		var distance=pos.distance_to(centers[j])
+		var touch_radius=block_radius+4 if j==2 else action_radius+4
+		if distance<=touch_radius and distance<nearest_dist:
+			nearest=j
+			nearest_dist=distance
+	if nearest>=0:
+		fingers[index]=nearest
+		if nearest==3 and fight: punch=2
+		elif nearest<2 and fight: punch=nearest
 
 func handle(e,fight):
 	if e is InputEventScreenTouch:
