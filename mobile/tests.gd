@@ -77,6 +77,28 @@ func more_tests():
 			if g.phase!="fight": break
 		print("Bot ",difficulty," hits ",g.pair[0].received," elapsed ",g.now)
 		check(g.pair[0].received>=3 and g.pair[1].hp==100,"AI")
+	# A whiffed punch should get countered far more often by the hard bot than by the easy one.
+	var punished=[0,0,0]
+	for difficulty in 3:
+		for trial in 20:
+			for h in 2:
+				var g=Bout.new()
+				g.begin()
+				g.phase="fight"
+				g.pair[0].pos.x=-1.3
+				g.pair[1].pos.x=1.3
+				var ai=preload("res://bot.gd").new()
+				ai.reset(difficulty,trial)
+				var a=g.pair[0]
+				for n in 150:
+					var cmd=ai.sample(g)
+					# The bot only acts once the punch has visibly missed.
+					if n==0 or (a.attack>=0 and a.t<=preload("res://boxer.gd").LAND[a.attack]+.017): cmd=frame()
+					g.tick([frame(Vector2.ZERO,h if n==0 else -1),cmd])
+				check(g.pair[1].received==0,"whiff misses")
+				if g.pair[0].received: punished[difficulty]+=1
+	print("Whiff punished ",punished," of 40")
+	check(punished[2]>=28 and punished[2]>punished[0]+12,"whiff punish")
 	var pad=preload("res://controls.gd").new()
 	pad.layout(Rect2(0,0,1280,720))
 	pad.touch(1,pad.stick+Vector2.RIGHT*65,true,true)

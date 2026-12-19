@@ -5,7 +5,14 @@ const THINK=[.38,.21,.115]
 const PRESS=[.46,.76,.93]
 const DEFEND=[.22,.55,.84]
 const PACE=[.58,.78,1.0]
+# Whiff punish: chance to counter a missed punch and how long the bot needs to notice it.
+const PUNISH=[.2,.55,.9]
+const REACT=[.3,.17,.09]
+const Boxer=preload("res://boxer.gd")
 var level=1
+var whiff_seen=-1.0
+var whiff_try=false
+var whiff_hand=0
 var rng=RandomNumberGenerator.new()
 var decision=0.0
 var cooldown=0.0
@@ -25,6 +32,34 @@ func reset(difficulty,seed_value):
 	side=1
 	circle_until=0.0
 	combo=0
+	whiff_seen=-1.0
+	whiff_try=false
+	whiff_hand=0
+
+# A punch that passed its landing point without contact leaves the attacker open until it ends,
+# and the guard needs a moment to come back up, so the bot keeps pressing briefly after that.
+func punish(game,me,foe):
+	var whiff=foe.attack>=0 and foe.contact<0 and foe.t>Boxer.LAND[foe.attack]+.017
+	if whiff and whiff_seen<0:
+		whiff_seen=game.now
+		whiff_try=rng.randf()<PUNISH[level]
+		whiff_hand=foe.attack
+	if whiff_seen<0: return -1
+	var age=game.now-whiff_seen
+	# Give up once the window closes, the foe covers up, or swings again.
+	if age>REACT[level]+.45 or foe.guard>.5 or (foe.attack>=0 and not whiff):
+		whiff_seen=-1.0
+		return -1
+	if not whiff_try or age<REACT[level]: return -1
+	if me.attack>=0 or me.stun or me.broken or me.guard>.2: return -1
+	if me.energy<Boxer.COST[0]: return -1
+	var dist=me.pos.distance_to(foe.pos)
+	# Out of reach: step in while the attacker is still recovering.
+	if dist>1.9: return -2
+	# The quick jab beats the recovery; the slower hook only pays off up close after a big miss.
+	var hand=1 if whiff_hand>0 and dist<1.6 and me.energy>=Boxer.COST[1] else 0
+	whiff_try=false
+	return hand
 
 func sample(game):
 	var hand=-1
@@ -34,6 +69,16 @@ func sample(game):
 	var dt=game.DT
 	decision-=dt
 	cooldown-=dt
+	var counter=punish(game,me,foe)
+	if counter==-2:
+		return {move=me.pos.direction_to(foe.pos)*PACE[level],hand=-1,block=false}
+	if counter>=0:
+		hand=counter
+		blocking=false
+		movement=me.pos.direction_to(foe.pos)*.25*PACE[level]
+		cooldown=maxf(cooldown,[1.0,.6,.4][level])
+		decision=maxf(decision,.06)
+		return {move=movement,hand=hand,block=false}
 	if decision<=0:
 		decision=THINK[level]*rng.randf_range(.8,1.24)
 		var dist=me.pos.distance_to(foe.pos)
