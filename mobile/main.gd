@@ -1,0 +1,125 @@
+extends Node
+
+const Bout=preload("res://bout.gd")
+const Arena=preload("res://arena.gd")
+const Sound=preload("res://audio.gd")
+const Hud=preload("res://hud.gd")
+const Controls=preload("res://controls.gd")
+const Bot=preload("res://bot.gd")
+var game=Bout.new()
+var arena=Arena.new()
+var sound=Sound.new()
+var hud=Hud.new()
+var pad=Controls.new()
+var bot=Bot.new()
+@export var extra_fighters: Array[BoxerProfile] = []
+var level=1
+var slow=0.0
+var ready_to_play=false
+var settings=ConfigFile.new()
+
+func _ready():
+	Input.use_accumulated_input=false
+	for data in extra_fighters:
+		if data and data.model: game.roster.append(data)
+	game.choose(1,1)
+	sound.game=game
+	add_child(arena)
+	add_child(sound)
+	add_child(hud)
+	hud.setup(self)
+	game.changed.connect(phase_changed)
+	game.event.connect(sound.event)
+	game.event.connect(arena.fx)
+	settings.load("user://boxing.cfg")
+	level=clampi(settings.get_value("game","level",1),0,2)
+	arena.quality(settings.get_value("game","low",false))
+	get_viewport().size_changed.connect(resized)
+	ready_to_play=true
+	resized()
+
+func resized():
+	pad.clear()
+	hud.layout()
+	arena.resize()
+	if hud.size.y>hud.size.x: suspend()
+
+func phase_changed():
+	pad.clear()
+	if game.phase=="count":
+		slow=0.0
+		bot.reset(level,randi())
+	sound.pause_audio(game.phase=="pause")
+	hud.queue_redraw()
+
+func suspend():
+	if not ready_to_play: return
+	pad.clear()
+	if game.phase in ["fight","count","break","ko"]: game.pause()
+
+func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		suspend()
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and ready_to_play: game.pause()
+
+func action(key):
+	match key:
+		"start": game.begin()
+		"pause": game.pause()
+		"menu":
+			game.phase="intro"
+			game.reset()
+			sound.silence()
+			sound.crowd.stop()
+			phase_changed()
+		"sound": sound.mute()
+		"comment": sound.toggle_commentary()
+		"quality": arena.quality(not arena.low)
+		"full":
+			var mode=DisplayServer.window_get_mode()
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if mode==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_:
+			if key.begins_with("pick"):
+				var ids=key.substr(4).split(":")
+				game.choose(int(ids[0]),int(ids[1]))
+			if key.begins_with("level"): level=int(key.right(1))
+	if key=="quality" or key.begins_with("level"):
+		settings.set_value("game","level",level)
+		settings.set_value("game","low",arena.low)
+		settings.save("user://boxing.cfg")
+	hud.queue_redraw()
+
+func _input(e):
+	if not ready_to_play: return
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.physical_keycode:
+			KEY_ENTER,KEY_SPACE: action("start")
+			KEY_ESCAPE,KEY_P: action("pause")
+			KEY_M: action("sound")
+			KEY_C: action("comment")
+			KEY_F: action("full")
+			KEY_A,KEY_D,KEY_LEFT,KEY_RIGHT:
+				if game.phase in ["intro","end"]:
+					var slot=int(e.physical_keycode in [KEY_LEFT,KEY_RIGHT])
+					game.choose(slot,game.picks[slot]+(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1))
+			KEY_1,KEY_2,KEY_3:
+				if game.phase in ["intro","end"]: action("level"+str(e.physical_keycode-KEY_1))
+	elif e is InputEventScreenTouch and e.pressed:
+		pad.touch_active=true
+		if hud.click(e.position): return
+	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		if hud.click(e.position): return
+	if game.phase in ["count","fight"]: pad.handle(e,game.phase=="fight")
+
+func _physics_process(_dt):
+	if game.phase=="pause": return
+	if game.phase=="ko" and game.wait<.66:
+		slow+=.66
+		if slow<1: return
+		slow-=1
+	game.tick([pad.sample(),bot.sample(game)])
+
+func _process(dt):
+	if game.phase!="pause":
+		arena.update(game,dt,sound)
+		hud.queue_redraw()

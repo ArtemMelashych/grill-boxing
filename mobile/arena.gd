@@ -1,0 +1,239 @@
+extends Node3D
+const Doll=preload("res://doll.gd")
+const B=preload("res://boxer.gd")
+var stage
+var camera=Camera3D.new()
+var key=DirectionalLight3D.new()
+var dolls=[]
+var crowd=[]
+var crowds_by_mesh=[]
+var outside
+var last_fans=-1.0
+var ropes=[]
+var low=false
+var focus=Vector3(0,1.95,0)
+var pitch=.27
+var boom=9.0
+var drops=[]
+var cursor=0
+
+func _ready():
+	var backdrop=MeshInstance3D.new()
+	backdrop.name="Backdrop"
+	backdrop.mesh=QuadMesh.new()
+	backdrop.cast_shadow=0
+	var fabric=StandardMaterial3D.new()
+	fabric.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	fabric.albedo_texture=preload("res://stands.png")
+	backdrop.material_override=fabric
+	camera.add_child(backdrop)
+	backdrop.position.z=-45
+	var env=Environment.new()
+	env.background_mode=Environment.BG_COLOR
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color=Color("fff0e6")
+	env.ambient_light_energy=.39
+	camera.environment=env
+	camera.fov=33
+	camera.far=60
+	add_child(camera)
+	add_child(key)
+	key.rotation_degrees=Vector3(-52,-28,0)
+	key.light_color=Color("fff1db")
+	key.light_energy=.78
+	key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_max_distance=18
+	key.shadow_normal_bias=.55
+	var rim=DirectionalLight3D.new()
+	rim.rotation_degrees=Vector3(-28,151,0)
+	rim.light_color=Color("d4e4ff")
+	rim.light_energy=.54
+	add_child(rim)
+	stage=preload("res://boxing.glb").instantiate()
+	add_child(stage)
+	var geo=CylinderMesh.new()
+	geo.radial_segments=12
+	geo.rings=19
+	geo.cap_top=false
+	geo.cap_bottom=false
+	for i in 2: dolls.append(Doll.new(stage,i,geo))
+	for i in 21:
+		var n=stage.find_child("Fan"+str(i),true,false)
+		var arms=[]
+		for j in 2: arms.append(n.find_child("Wave%dx%d"%[i,j],true,false))
+		crowd.append({node=n,base=n.position,arms=arms,flash=n.find_child("Flash"+str(i),true,false)})
+		for m in n.find_children("*","MeshInstance3D",true,false): m.cast_shadow=0
+	batch_fans()
+	outside=stage.get_node("Outside")
+	for axis in 2:
+		for s in [-1,1]:
+			var r={axis=axis,s=s,speed=0.0,bend=0.0,at=0.0,mats=[]}
+			var half=2.57 if axis==0 else 4.66
+			for i in 4:
+				var rope=MeshInstance3D.new()
+				var mesh=CylinderMesh.new()
+				mesh.top_radius=.044
+				mesh.bottom_radius=.044
+				mesh.radial_segments=8
+				mesh.rings=15
+				mesh.height=half*2
+				rope.mesh=mesh
+				rope.position=Vector3(4.66*s if axis==0 else 0.0,.36+i*.473,2.57*s if axis else 0.0)
+				rope.basis=Basis(Vector3.UP,PI/2 if axis==0 else 0.0)*Basis(Vector3.BACK,PI/2)
+				var mat=ShaderMaterial.new()
+				mat.shader=preload("res://rope.gdshader")
+				mat.set_shader_parameter("dye",Color(["da2423","276dce","ffffff","df2721"][i]))
+				mat.set_shader_parameter("along",half)
+				mat.set_shader_parameter("edge",float(s))
+				mat.set_shader_parameter("front",axis==1 and s>0)
+				rope.material_override=mat
+				rope.cast_shadow=0
+				add_child(rope)
+				r.mats.append(mat)
+			ropes.append(r)
+	var ball=SphereMesh.new()
+	ball.radial_segments=6
+	ball.rings=3
+	var water=StandardMaterial3D.new()
+	water.albedo_color=Color("ccf6ff")
+	water.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball.material=water
+	for i in 64:
+		var n=MeshInstance3D.new()
+		n.mesh=ball
+		n.hide()
+		add_child(n)
+		drops.append({node=n,vel=Vector3.ZERO,life=0.0})
+	quality(false)
+
+func batch_fans():
+	# Share identical audience geometry and material across animated parents.
+	var groups={}
+	for fan in crowd:
+		for part in fan.node.find_children("*","MeshInstance3D",true,false):
+			if part.get_parent()==fan.flash: continue
+			var mesh=part.mesh
+			var arrays=mesh.surface_get_arrays(0)
+			var mat=mesh.surface_get_material(0)
+			var key_id=[hash(arrays[Mesh.ARRAY_VERTEX]),hash(arrays[Mesh.ARRAY_TEX_UV]),mat]
+			if not groups.has(key_id): groups[key_id]=[]
+			groups[key_id].append(part)
+	for group in groups.values():
+		if group.size()<2: continue
+		var draw=MultiMeshInstance3D.new()
+		var mm=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.mesh=group[0].mesh
+		mm.instance_count=group.size()
+		mm.custom_aabb=AABB(Vector3(-9,-1,-10),Vector3(18,5,9))
+		draw.multimesh=mm
+		draw.cast_shadow=0
+		add_child(draw)
+		for p in group: p.hide()
+		crowds_by_mesh.append([mm,group])
+
+func sync_fans():
+	for batch in crowds_by_mesh:
+		var count=0
+		for p in batch[1]:
+			if p.get_parent().is_visible_in_tree():
+				batch[0].set_instance_transform(count,p.global_transform)
+				count+=1
+		batch[0].visible_instance_count=count
+
+func quality(enabled):
+	low=enabled
+	key.shadow_enabled=not low
+	key.light_energy=.78 if low else .50
+	Engine.max_fps=30 if low else 60
+	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
+	resize()
+
+func resize():
+	var size=DisplayServer.window_get_size()
+	var bg=camera.get_node("Backdrop")
+	var height=90*tan(deg_to_rad(camera.fov)*.5)
+	var ratio=bg.material_override.albedo_texture.get_size().aspect()
+	var w=maxf(height*ratio,height*get_viewport().get_visible_rect().size.aspect())
+	bg.mesh.size=Vector2(w,w/ratio)
+	var pixels=maxf(1,size.x*size.y)
+	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)/pixels),.42,1.0)
+
+func fx(kind,b,strong):
+	if kind!="hit": return
+	for i in (10 if low else (42 if strong else 16)):
+		cursor=(cursor+1)%drops.size()
+		var q=drops[cursor]
+		q.node.position=b.head+B.xyz(b.dir*.26,-.22)
+		q.node.scale=Vector3(1,1,2.5)*randf_range(.017,.046)
+		q.vel=Vector3(randf_range(-2.9,2.9),randf_range(.59,3.98),randf_range(-2.15,2.15))-B.xyz(b.dir,0)*(4.95 if strong else 1.55)
+		q.life=(.49 if strong else .29)+randf()*.28
+		q.node.show()
+
+func update(game,dt,sound):
+	var a=game.pair[0]
+	var b=game.pair[1]
+	var now=game.now
+	var down=a if a.down else b
+	var ko=B.curve(down.down/.6)
+	var depth=absf(a.pos.y-b.pos.y)
+	var gap=absf(a.pos.x-b.pos.x)
+	var align=B.curve(1-gap/2.05)
+	var aspect=get_viewport().get_visible_rect().size.aspect()
+	var distance=maxf(7.43+.75*depth,(gap*.5+1.42+down.down*.36)/maxf(.25,aspect*tan(deg_to_rad(camera.fov)*.5))+depth*.45)
+	var f=1-exp(-dt*9)
+	if game.phase=="intro": distance=8.55
+	var center=(a.pos+b.pos)*.5+down.fall_dir*ko*Vector2(.62,.94)
+	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52)),f)
+	pitch=lerpf(pitch,.27+.44*align+.044*depth+.18*ko,1-exp(-dt*7))
+	boom=lerpf(boom,distance*(1-.053*align)+1.28*ko+.49+(1.85+maxf(0,down.lift)*.7+depth*.44 if down.over else 0.0),f)
+	camera.position=focus+Vector3(sin(now*147)*game.shake,boom*sin(pitch)+cos(now*132)*game.shake,boom*cos(pitch))
+	camera.look_at(focus)
+	outside.visible=down.over
+	var screen=Vector2.ZERO
+	for p in game.pair:
+		dolls[p.id].draw(p,game,sound.jaw(p.id))
+		screen[p.id]=camera.unproject_position(B.xyz(p.pos,1.4)).x/get_viewport().get_visible_rect().size.x
+	for q in drops:
+		if q.life<=0: continue
+		q.vel.y-=dt*10.8
+		q.node.position+=q.vel*dt
+		q.life-=dt
+		if q.life<=0 or q.node.position.y<0: q.node.hide()
+	var update_fans=now-last_fans>=(.065 if low else .029)
+	for i in crowd.size():
+		if not update_fans: break
+		var c=crowd[i]
+		if not c.node.visible: continue
+		var rally=B.sat(1.35-now+game.pair[int(i>=10)].last_hit)
+		var u=now*(5+i%5)+i*4.52
+		var excite=.136+.43*game.cheer+.59*rally
+		c.node.position=c.base
+		c.node.position.y+=maxf(0,sin(u*.75))*(.061+excite*.32)
+		if down.over and down.fall_dir.y<0:
+			c.node.position.z-=5.3*B.curve(down.down/.78)*B.curve((2.7-absf(c.base.x-down.pos.x-down.fall_dir.x*1.55))/1.8)
+		c.node.rotation=Vector3(0,.126*cos(u*.57)+(focus.x-c.base.x)*.075,.088*sin(u*.61))
+		if c.flash: c.flash.visible=game.cheer>.3 and sin(now*13+i*5)>.96
+		for j in 2: c.arms[j].rotation.z=(1-2*j)*(.79-.36*rally+(.34+excite*.28)*sin(u+j))
+	if update_fans:
+		last_fans=now
+		sync_fans()
+	for r in ropes:
+		var load_force=0.0
+		for p in game.pair:
+			var margin=B.LIMIT[r.axis]-r.s*p.pos[r.axis]
+			if p.over and (margin<-.46 or p.lift>1.3): continue
+			var force=B.sat(1-margin/.21)*(.105+.11*B.sat(p.hit*6))
+			if force>load_force:
+				load_force=force
+				r.at=p.pos.y if r.axis==0 else -p.pos.x
+		var elapsed=minf(dt,.1)
+		while elapsed>0:
+			var step=minf(elapsed,B.DT)
+			r.speed+=((load_force-r.bend)*288-10*r.speed)*step
+			r.bend+=r.speed*step
+			elapsed-=step
+		for mat in r.mats:
+			mat.set_shader_parameter("pressure",r.bend)
+			mat.set_shader_parameter("center",r.at)
+			if r.axis==1 and r.s>0: mat.set_shader_parameter("fighters",screen)

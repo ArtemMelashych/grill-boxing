@@ -1,0 +1,129 @@
+extends SceneTree
+const Bout=preload("res://bout.gd")
+var failures=0
+var total=0
+func check(ok,desc):
+	total+=1
+	if not ok:
+		failures+=1
+		printerr("FAIL ",desc)
+
+func frame(move=Vector2.ZERO,hand=-1,block=false):
+	return {move=move,hand=hand,block=block}
+
+func attack(dist,h,expect,block=false,dodge=false):
+	var game=Bout.new()
+	game.begin()
+	game.pair[0].pos.x=-dist/2
+	game.pair[1].pos.x=dist/2
+	var events=[]
+	game.event.connect(func(k,_b,_s):
+		if k in ["hit","block"]: events.append(k))
+	for n in 95:
+		game.now=n*Bout.DT
+		game.simulate([frame(Vector2.ZERO,h if n==0 else -1),frame(Vector2.UP if dodge else Vector2.ZERO,-1,block)])
+	check("".join(events)==expect,[dist,h,expect,events])
+
+func more_tests():
+	var idle=frame()
+	for sign_y in [-1,1]:
+		var match_game=Bout.new()
+		match_game.begin()
+		match_game.pair[0].pos.x=-1.52
+		match_game.pair[1].pos.x=0
+		for n in 160:
+			var move=Vector2(1 if n>15 and n<90 else 0,sign_y if n<64 else 0)
+			match_game.now=n*Bout.DT
+			match_game.simulate([frame(move,1 if n==90 else -1),frame(Vector2.ZERO,-1,true)])
+		check(match_game.pair[1].flank and match_game.pair[1].received==1,"flank")
+	for h in 2:
+		var g=Bout.new()
+		g.begin()
+		for n in 350:
+			var strike=n in [40,145,250]
+			if strike:
+				g.pair[0].pos.x=-.85
+				g.pair[1].pos.x=.85
+			g.now=n*Bout.DT
+			g.simulate([frame(Vector2.ZERO,h if strike else -1),frame(Vector2.ZERO,-1,true)])
+		check(g.pair[1].hp<100 and g.pair[1].hp>96 and not g.pair[1].received,"chip")
+	for i in 2:
+		var g=Bout.new()
+		g.begin()
+		var a=g.pair[i]
+		var b=g.pair[1-i]
+		var s=1-2*i
+		b.pos.x=0
+		var minimum=100.0
+		for step in [[Vector2.UP,68],[Vector2.ZERO,28],[Vector2.RIGHT*s,122],[Vector2.ZERO,28],[Vector2.DOWN,62],[Vector2.ZERO,26],[Vector2.ZERO,90,0],[Vector2.DOWN,71],[Vector2.ZERO,28],[Vector2.LEFT*s,122],[Vector2.ZERO,28],[Vector2.UP,65],[Vector2.ZERO,26]]:
+			for j in step[1]:
+				var inputs=[idle,idle]
+				inputs[i]=frame(step[0],0 if step.size()==3 and not j else -1)
+				g.now+=Bout.DT
+				g.simulate(inputs)
+				minimum=minf(minimum,a.pos.distance_to(b.pos))
+			if step.size()==3:
+				check(a.pos.x*s>0 and b.received==1,"pass and turn")
+				b.pos=Vector2.ZERO
+		check(minimum>1.434 and a.pos.x*s<0 and absf(a.pos.y)<.42,"orbit")
+	for difficulty in 3:
+		var g=Bout.new()
+		g.begin()
+		var ai=preload("res://bot.gd").new()
+		g.phase="fight"
+		ai.reset(difficulty,405)
+		for n in 3600:
+			g.tick([idle,ai.sample(g)])
+			if g.phase!="fight": break
+		print("Bot ",difficulty," hits ",g.pair[0].received," elapsed ",g.now)
+		check(g.pair[0].received>=3 and g.pair[1].hp==100,"AI")
+	var pad=preload("res://controls.gd").new()
+	pad.layout(Rect2(0,0,1280,720))
+	pad.touch(1,pad.stick+Vector2.RIGHT*65,true,true)
+	pad.touch(2,pad.centers[3],true,true)
+	var cmd=pad.sample()
+	check(cmd.block and cmd.move.x>.99,"simultaneous movement and guard")
+	pad.touch(2,Vector2.ZERO,false,true)
+	for j in 3:
+		pad.touch(5,pad.centers[j],true,true)
+		cmd=pad.sample()
+		check(cmd.hand==j and cmd.move.x>.99 and not cmd.block and pad.sample().hand==-1,"multitouch attack")
+		pad.touch(5,pad.centers[j],false,true)
+	pad.clear()
+	check(not pad.sample().move,"release")
+	var frames=preload("res://commands.gd").new()
+	check(frames.accept(0,[5,0,0,2,0],4) and not frames.accept(0,[5,0,0,2,0],4),"sequence")
+	check(frames.take(0,5).hand==2 and frames.take(0,6).hand==-1,"no repeated attacks")
+	check(not frames.accept(0,[7,128,0,1,1],7),"range")
+
+func _initialize():
+	more_tests()
+	for h in 2:
+		for dist in [1.435,1.6,1.9,2.0]:
+			attack(dist,h,"hit")
+			attack(dist,h,"block",true)
+		attack(2.8,h,"")
+	attack(2.14,1,"hit")
+	attack(2.14,1,"",false,true)
+	attack(1.55,2,"hit")
+	attack(1.55,2,"block",true)
+	attack(2.05,2,"")
+	var game=Bout.new()
+	var idle=[frame(),frame()]
+	game.begin()
+	for n in 24000: game.tick(idle)
+	check(game.phase=="end" and game.round_no==3 and game.winner==-1,"draw")
+	game.begin()
+	game.pause()
+	game.tick(idle)
+	check(game.wait==3.0 and game.phase=="pause","pause")
+	game.begin()
+	game.phase="fight"
+	game.pair[1].hp=1
+	game.pair[0].pos.x=-.8
+	game.pair[1].pos.x=.8
+	game.tick([frame(Vector2.ZERO,2),frame()])
+	for n in 600: game.tick(idle)
+	check(game.phase=="end" and game.winner==0 and game.pair[1].landed,"KO")
+	print(total," checks, ",failures," failures")
+	quit(int(failures>0))
