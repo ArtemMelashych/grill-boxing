@@ -36,6 +36,7 @@ func _ready():
 	arena.quality(settings.get_value("game","low",false))
 	get_viewport().size_changed.connect(resized)
 	ready_to_play=true
+	publish_phase()
 	resized()
 
 func resized():
@@ -44,7 +45,14 @@ func resized():
 	arena.resize()
 	if hud.size.y>hud.size.x: suspend()
 
+# The installed web client may refresh in the lobby, never during a bout or pause.
+func publish_phase():
+	if OS.has_feature("web"):
+		var document=JavaScriptBridge.get_interface("document")
+		if document: document.documentElement.setAttribute("data-bout",game.phase)
+
 func phase_changed():
+	publish_phase()
 	pad.clear()
 	if game.phase=="count":
 		slow=0.0
