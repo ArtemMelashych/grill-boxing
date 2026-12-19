@@ -164,10 +164,15 @@ func knocked(dt):
 	b.pos+=b.vel*dt
 	b.pos=b.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 	b.kneel=move_toward(b.kneel,0.0 if rising else 1.0,dt*(1.4 if rising else 2.2))
+	# Keep his standing stance under him while he slides: rising then blends into feet
+	# that are where they should be, instead of stretching the legs to where he went down.
+	var stride=b.dir*.292+b.dir.orthogonal()*.2
+	b.feet=[Boxer.xyz(b.pos-stride,0),Boxer.xyz(b.pos+stride,0)]
+	b.active=-1
 	b.pose(now,a.profile.head_height)
 	# The other fighter backs off to a neutral spot while the count runs.
 	var away=(a.pos-b.pos).normalized() if a.pos!=b.pos else a.dir*-1
-	var spot=(b.pos+away*2.7).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
+	var spot=(b.pos+away*3.2).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
 	var go=(spot-a.pos)
 	a.advance(b,{move=go.normalized()*minf(1,go.length()*2)*.7,hand=-1,block=false},now,notify)
 	a.footwork(notify)
