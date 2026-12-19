@@ -10,11 +10,8 @@ const style=`
  background:url(faceoff.jpg) center/cover;filter:blur(24px) brightness(.32);
 }
 #poster {
- position:absolute;inset:0;margin:auto;width:min(100vw,177.7vh);aspect-ratio:1672/941;
- background:url(faceoff.jpg) center/contain no-repeat;z-index:-1;
-}
-@media(min-aspect-ratio: 18/10){
- #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+ position:absolute;inset:0;
+ background:url(faceoff.jpg) center 40%/cover no-repeat;z-index:-1;
 }
 #poster::after{
  content:"";position:absolute;inset:0;
@@ -62,15 +59,11 @@ const style=`
  #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
  /* Godot writes position, top and left inline on the canvas. */
  #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
- #poster{width:min(100vh,177.7vw)}
  #meter{width:min(44vh,76vw)}
  #meter header{font-size:clamp(11px,2.95vw,23px)}
  #track{margin-top:1.2vw}
  #rail{height:clamp(6px,1.55vw,14px)}
  #embers i{animation-name:rise-turned}
-}
-@media(orientation:portrait) and (pointer:coarse) and (max-aspect-ratio: 10/18){
- #poster{mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
 }
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
@@ -98,6 +91,14 @@ const content=`
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
 window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+const safeProbe=document.createElement('div');
+safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+document.body.append(safeProbe);
+window.grillSafe=()=>{
+ const c=getComputedStyle(safeProbe),[t,r,b,l]=[c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].map(parseFloat);
+ // Turned a quarter clockwise: screen top is the game's left, screen right its top.
+ return JSON.stringify(window.grillTurn()?{l:t,t:r,r:b,b:l,w:innerHeight}:{l,t,r,b,w:innerWidth});
+};
 const splash=document.getElementById('status');
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');

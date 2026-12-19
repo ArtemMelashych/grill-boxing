@@ -4,7 +4,11 @@
   "lang": "ru",
   "scope": "./",
   "start_url": "./",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
   "orientation": "landscape",
   "background_color": "#101428",
   "theme_color": "#101428",

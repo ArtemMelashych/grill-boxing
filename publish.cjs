@@ -23,10 +23,11 @@ fs.writeFileSync('index.js',js.replace(hook,hook+'window.grillAudio=ctx;')
  .replace('return fetch(file).then',`const revisions=${JSON.stringify(versions)};
 		return fetch(revisions[file]?file+'?v='+revisions[file]:file).then`)
  .replace(/(\$\{loadPath\}\.audio(?:\.position)?\.worklet\.js)/g,match=>match+'?v='+versions[match.replace('${loadPath}','index')]));
-const html=fs.readFileSync(path.join(src,'index.html'),'utf8').replace('lang="en"','lang="ru"').replace('</head>',`
+const html=fs.readFileSync(path.join(src,'index.html'),'utf8').replace('lang="en"','lang="ru"').replace('initial-scale=1.0">','initial-scale=1.0, viewport-fit=cover">').replace('</head>',`
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Grill Boxing">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#101428">
 <link rel="manifest" href="game.webmanifest">
 <style>
@@ -78,4 +79,4 @@ const build=digest(shell.replaceAll('\r\n','\n'));
 if(!shell.includes('__GRILL_BUILD__'))throw Error('Missing update check');
 fs.writeFileSync('index.html',shell.replace('__GRILL_BUILD__',build));
 fs.writeFileSync('version.json',JSON.stringify({build})+'\n');
-fs.writeFileSync('game.webmanifest',JSON.stringify({name:'Grill Boxing',short_name:'Grill Boxing',lang:'ru',scope:'./',start_url:'./',display:'standalone',orientation:'landscape',background_color:'#101428',theme_color:'#101428',icons:[{src:'index.icon.png',sizes:'512x512',type:'image/png'}]},null,2));
+fs.writeFileSync('game.webmanifest',JSON.stringify({name:'Grill Boxing',short_name:'Grill Boxing',lang:'ru',scope:'./',start_url:'./',display:'fullscreen',display_override:['fullscreen','standalone'],orientation:'landscape',background_color:'#101428',theme_color:'#101428',icons:[{src:'index.icon.png',sizes:'512x512',type:'image/png'}]},null,2));
