@@ -33,19 +33,29 @@ func _ready():
 	var env=Environment.new()
 	env.background_mode=Environment.BG_COLOR
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color("fff0e6")
-	env.ambient_light_energy=.39
+	env.ambient_light_color=Color("f3e6ef")
+	env.ambient_light_energy=.36
+	# Filmic curve keeps the white canvas from clipping; a touch of contrast and colour for a TV-fight look.
+	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure=1.2
+	env.tonemap_white=2.6
+	env.adjustment_enabled=true
+	env.adjustment_contrast=1.07
+	env.adjustment_saturation=1.12
 	camera.environment=env
 	camera.fov=33
 	camera.far=60
 	add_child(camera)
 	add_child(key)
-	key.rotation_degrees=Vector3(-52,-28,0)
+	# Ring lights hang overhead: a steep key keeps shadows short and under the fighters.
+	key.rotation_degrees=Vector3(-66,-24,0)
 	key.light_color=Color("fff1db")
 	key.light_energy=.78
 	key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
-	key.directional_shadow_max_distance=18
-	key.shadow_normal_bias=.55
+	# The ring is about 10 m across: a tighter shadow range spends the map's texels on it, so edges come out crisp.
+	key.directional_shadow_max_distance=13
+	key.shadow_normal_bias=.45
+	key.shadow_blur=1.4
 	var rim=DirectionalLight3D.new()
 	rim.rotation_degrees=Vector3(-28,151,0)
 	rim.light_color=Color("d4e4ff")
@@ -53,6 +63,7 @@ func _ready():
 	add_child(rim)
 	stage=preload("res://boxing.glb").instantiate()
 	add_child(stage)
+	add_child(light_pool())
 	var geo=CylinderMesh.new()
 	geo.radial_segments=12
 	geo.rings=19
@@ -115,6 +126,20 @@ func _ready():
 		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
 		drops.append({pos=Vector3.ZERO,size=Vector3.ZERO,vel=Vector3.ZERO,life=0.0})
 	quality(false)
+
+# Darken the canvas toward the corners so the centre reads as a pool of overhead light.
+# One multiplied quad instead of a spot light: the Compatibility renderer would redraw every lit object for it.
+func light_pool():
+	var pool=MeshInstance3D.new()
+	var plane=PlaneMesh.new()
+	plane.size=Vector2(10.4,6.2)
+	pool.mesh=plane
+	pool.position.y=.081
+	pool.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://pool.gdshader")
+	pool.material_override=mat
+	return pool
 
 func batch_fans():
 	# Share identical audience geometry and material across animated parents.

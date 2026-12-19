@@ -2,6 +2,8 @@ extends RefCounted
 
 const DT = 1.0/120
 const LIMIT = Vector2(4.05,1.94)
+# Rope lines (x for the side ropes, z for the front and back ones).
+const ROPE = Vector2(4.66,2.57)
 const START = [.064,.162,.176]
 const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
@@ -180,6 +182,7 @@ func pose(now,target_height):
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
 	y=.81+flex
+	keep_inside_ropes()
 	var shift=Vector2(sin(slip.x),sin(slip.y))
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
 	head=xyz(pos+dir*bend+shift*1.16,profile.head_height+flex-.41*bend*bend-sink)
@@ -206,6 +209,21 @@ func pose(now,target_height):
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
+
+# Only the fighter's centre is held inside LIMIT; leaning back or slipping toward the ropes
+# could still carry the upper body through them. Scale both down to the room that is left.
+func keep_inside_ropes():
+	if hp<=0: return
+	var offset=dir*bend+Vector2(sin(slip.x),sin(slip.y))*1.16
+	var scale_by=1.0
+	for i in 2:
+		var outward=offset[i]*signf(pos[i])
+		if outward<=0: continue
+		var room=maxf(0,ROPE[i]-profile.head_radius-.06-absf(pos[i]))
+		scale_by=minf(scale_by,room/outward)
+	if scale_by<1:
+		bend*=scale_by
+		slip*=scale_by
 
 func check_contact(b):
 	if attack<0 or contact>=0 or t<START[attack] or t>LAND[attack]+.017: return {}

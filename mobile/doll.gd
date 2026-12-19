@@ -24,6 +24,77 @@ func limb(is_arm,geo):
 	node.set_instance_shader_parameter("arm",is_arm)
 	return node
 
+const EYE_SHADER=preload("res://eye.gdshader")
+const SWELL_SHADER=preload("res://swelling.gdshader")
+static var ball:SphereMesh
+
+# Average the normals of coincident vertices: the baked face parts were flat-shaded and showed facets up close.
+static func smooth(mi:MeshInstance3D):
+	var src=mi.mesh
+	var out=ArrayMesh.new()
+	for s in src.get_surface_count():
+		var a=src.surface_get_arrays(s)
+		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
+		var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
+		var sum={}
+		for i in v.size():
+			var key=Vector3i((v[i]*4000).round())
+			sum[key]=sum.get(key,Vector3.ZERO)+n[i]
+		for i in v.size(): n[i]=sum[Vector3i((v[i]*4000).round())].normalized()
+		a[Mesh.ARRAY_NORMAL]=n
+		a[Mesh.ARRAY_TANGENT]=null
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+		out.surface_set_material(s,src.surface_get_material(s))
+	mi.mesh=out
+
+# Rounder eyes, blood-filling whites, shaded swellings and a glossy cut instead of flat low-poly parts.
+func upgrade(parts):
+	if not ball:
+		ball=SphereMesh.new()
+		ball.radius=.5
+		ball.height=1
+		ball.radial_segments=28
+		ball.rings=14
+	for j in 2:
+		var eye=parts["e"+str(j)]
+		var meshes=eye.find_children("*","MeshInstance3D",false,false)
+		meshes.sort_custom(func(x,y): return x.get_aabb().size.x>y.get_aabb().size.x)
+		for m in meshes:
+			var box=m.get_aabb()
+			var mat=m.get_active_material(0)
+			m.mesh=ball
+			m.position=box.get_center()
+			m.scale=box.size
+			m.material_override=mat
+		var white=ShaderMaterial.new()
+		white.shader=EYE_SHADER
+		meshes[0].material_override=white
+		parts["sclera"+str(j)]=meshes[0]
+		# The baked lids were flat discs stretched in y; a soft mound around the eye reads as a real shiner.
+		var socket=parts["socket"+str(j)]
+		for m in socket.find_children("*","MeshInstance3D",false,false): m.hide()
+		var puff=MeshInstance3D.new()
+		puff.mesh=ball
+		var mat=ShaderMaterial.new()
+		mat.shader=SWELL_SHADER
+		puff.material_override=mat
+		puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		socket.add_child(puff)
+		parts["lids"+str(j)]=puff
+		for m in parts["cut"+str(j)].find_children("*","MeshInstance3D",false,false):
+			smooth(m)
+			var blood=StandardMaterial3D.new()
+			blood.albedo_color=Color("7d0914")
+			blood.roughness=.12
+			blood.metallic_specular=.9
+			blood.rim_enabled=true
+			blood.rim=.35
+			m.material_override=blood
+		for key in ["brow"+str(j)]:
+			for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
+	for key in ["nose","mouth"]:
+		for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
+
 func _init(pack,i,geo):
 	id=i
 	scene=pack
@@ -35,6 +106,7 @@ func _init(pack,i,geo):
 		var parts={}
 		for key in ["Face","nose","mouth","Beard" if k==1 else "Ribbon","e0","e1","brow0","brow1","socket0","socket1","cut0","cut1","bruise0","bruise1"]:
 			parts[key]=body.find_child(key+tag,true,false)
+		upgrade(parts)
 		faces.append(parts)
 		var skin=pack.find_child("Skin"+str(k),true,false)
 		skin.hide()
@@ -162,8 +234,16 @@ func draw(a,game,jaw):
 		brow.position.y=1.273+.028*eye.scale.y+.046*pain-.026*a.wind
 		brow.rotation.z=s*(.17*a.guard-.56*pain-.28*fatigue+.17*a.ext)
 		var socket=f["socket"+str(j)]
-		socket.visible=swell>.025
-		socket.scale.y=maxf(.01,swell)
+		socket.visible=swell>.02
+		# Upper lid droops over the eye and the lower one bulges as the swelling grows.
+		var grow=B.curve(swell)
+		# The mound sits behind the eyeball and grows forward until it nearly shuts the eye.
+		var puff=f["lids"+str(j)]
+		puff.position=Vector3(0,-.012,-.02)
+		puff.scale=Vector3(.32+.07*grow,.3+.06*grow,.09+.08*grow)
+		puff.set_instance_shader_parameter("swell",swell)
+		# Blood rises in the white of the eye that took the hits, slowly, filling it only after a beating.
+		f["sclera"+str(j)].set_instance_shader_parameter("redness",B.sat((trauma-.4)/8.0))
 		f["bruise"+str(j)].visible=trauma>.83
 		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*B.sat(trauma/5))
 		f["cut"+str(j)].visible=a.received>=5+j*2
