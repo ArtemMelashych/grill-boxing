@@ -147,6 +147,11 @@ func add_shawarma(pack,i):
 			# The lavash and meat carry their colours as vertex colours.
 			if mat is BaseMaterial3D and m.mesh.surface_get_arrays(s)[Mesh.ARRAY_COLOR]:
 				mat.vertex_color_use_as_albedo=true
+			# Food pictures are cut-outs: clip the clear pixels, show both sides of leaves and shreds.
+			if mat is BaseMaterial3D and mat.resource_name=="food":
+				mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				mat.alpha_scissor_threshold=.5
+				mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	filling=model.find_child("Filling",true,false)
 	filling_rest=filling.transform
 	var sources=model.find_child("Crumbs",true,false).get_children()
