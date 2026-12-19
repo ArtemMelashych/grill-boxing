@@ -91,6 +91,10 @@ html.grill-turned #track{margin-top:1.2vw}
 html.grill-turned #rail{height:clamp(6px,1.55vw,14px)}
 html.grill-turned #embers i{animation-name:rise-turned}
 html.grill-turned #turn{display:none}
+@supports (height:100dvh){
+ html.grill-turned #status{left:100dvw;width:100dvh;height:100dvw}
+ html.grill-turned #canvas{left:100dvw;width:100dvh;height:100dvw}
+}
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
@@ -242,7 +246,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='833e45ce4a19da55';
+ const current='b5d5742d60132b8a';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -291,10 +295,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=6774aedd20a470e2" onerror="failed('index.js')"></script>
+<script src="index.js?v=cee048aa9da37191" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":33639304,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":33639656,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});

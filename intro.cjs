@@ -62,6 +62,10 @@ html.grill-turned #track{margin-top:1.2vw}
 html.grill-turned #rail{height:clamp(6px,1.55vw,14px)}
 html.grill-turned #embers i{animation-name:rise-turned}
 html.grill-turned #turn{display:none}
+@supports (height:100dvh){
+ html.grill-turned #status{left:100dvw;width:100dvh;height:100dvw}
+ html.grill-turned #canvas{left:100dvw;width:100dvh;height:100dvw}
+}
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
