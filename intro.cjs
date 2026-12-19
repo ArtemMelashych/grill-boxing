@@ -54,7 +54,7 @@ const style=`
 }
 /* A turned mobile viewport keeps the canvas and splash in landscape coordinates. */
 html.grill-turned #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
-html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;width:100vh!important;height:100vw!important;max-width:none!important;max-height:none!important;transform-origin:0 0;transform:rotate(90deg)}
 html.grill-turned #status.playable{display:none}
 html.grill-turned #meter{width:min(44vh,76vw);top:82%}
 html.grill-turned #meter header{font-size:clamp(11px,2.95vw,23px)}

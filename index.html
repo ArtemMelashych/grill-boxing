@@ -83,7 +83,7 @@ body {
 }
 /* A turned mobile viewport keeps the canvas and splash in landscape coordinates. */
 html.grill-turned #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
-html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;width:100vh!important;height:100vw!important;max-width:none!important;max-height:none!important;transform-origin:0 0;transform:rotate(90deg)}
 html.grill-turned #status.playable{display:none}
 html.grill-turned #meter{width:min(44vh,76vw);top:82%}
 html.grill-turned #meter header{font-size:clamp(11px,2.95vw,23px)}
@@ -242,7 +242,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='0b7663e34623c42b';
+ const current='07ba31b73bf3a0dc';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -291,10 +291,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=8aeae2512e3e633e" onerror="failed('index.js')"></script>
+<script src="index.js?v=5ac78d5196a53e9d" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31905736,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31899464,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});
