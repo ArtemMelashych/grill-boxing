@@ -8,6 +8,7 @@ var action_radius=52.0
 var block_radius=59.0
 var fingers={}
 var punch=-1
+var right_release=false
 var keys={}
 var touch_active=false
 
@@ -26,6 +27,7 @@ func layout(area):
 func clear():
 	move=Vector2.ZERO
 	punch=-1
+	right_release=false
 	fingers.clear()
 	keys.clear()
 
@@ -35,7 +37,11 @@ func drag(pos):
 
 func touch(index,pos,pressed,fight):
 	if not pressed:
-		if fingers.get(index,-2)==-1: move=Vector2.ZERO
+		var held=fingers.get(index,-2)
+		if held==-1: move=Vector2.ZERO
+		elif held==1 and fight:
+			punch=1
+			right_release=true
 		fingers.erase(index)
 		return
 	if pos.distance_to(stick)<=radius*1.25 and -1 not in fingers.values():
@@ -54,7 +60,7 @@ func touch(index,pos,pressed,fight):
 	if nearest>=0:
 		fingers[index]=nearest
 		if nearest==3 and fight: punch=2
-		elif nearest<2 and fight: punch=nearest
+		elif nearest==0 and fight: punch=0
 
 func handle(e,fight):
 	if e is InputEventScreenTouch:
@@ -69,12 +75,17 @@ func handle(e,fight):
 		var code=e.physical_keycode
 		if e.pressed:
 			keys[code]=true
-			var index=[KEY_Q,KEY_E,KEY_Z].find(code)
-			if index>=0 and fight: punch=index
-		else: keys.erase(code)
+			if fight and code==KEY_Q: punch=0
+			elif fight and code==KEY_Z: punch=2
+		else:
+			if fight and code==KEY_E and KEY_E in keys:
+				punch=1
+				right_release=true
+			keys.erase(code)
 
 func sample():
 	var v=Vector2(int(KEY_D in keys)-int(KEY_A in keys),int(KEY_S in keys)-int(KEY_W in keys))
-	var cmd={move=move if move else v.limit_length(),hand=punch,block=2 in fingers.values() or KEY_R in keys}
+	var cmd={move=move if move else v.limit_length(),hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release}
 	punch=-1
+	right_release=false
 	return cmd

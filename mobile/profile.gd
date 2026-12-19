@@ -32,13 +32,16 @@ static func original(index):
 	p.model_index = index
 	p.voice = ["sausage","pickle","squash","shawarma"][index]
 	p.voice_pitch = [1.64,1.84,1.49,1.3][index]
-	var speeds=[1.05,1.16,.94,.88]
-	var strengths=[.96,.89,.92,1.22]
-	var stamina_values=[1.03,.96,1.12,.91]
+	# Clear combat archetypes: balanced, fast, enduring, heavy hitter.
+	var speeds=[1.06,1.25,.91,.83]
+	var strengths=[1.0,.82,.96,1.30]
+	var stamina_values=[1.12,.93,1.26,.88]
+	var reaches=[1.0,.96,1.04,1.08]
 	p.speed=speeds[index]
 	p.mobility=p.speed
 	p.power=strengths[index]
 	p.stamina=stamina_values[index]
+	p.reach=reaches[index]
 	p.head_radius=[.397,.33,.36,.38][index]
 	p.torso_radius=[.40,.33,.42,.46][index]
 	p.torso_height=[1.02,1.06,1.04,1.12][index]

@@ -144,7 +144,11 @@ func _physics_process(_dt):
 		slow+=.66
 		if slow<1: return
 		slow-=1
-	game.tick([pad.sample(),bot.sample(game)])
+	var player=pad.sample()
+	if game.phase!="fight":
+		player.hold_right=false
+		player.release_right=false
+	game.tick([player,bot.sample(game)])
 
 func _process(dt):
 	if game.phase!="pause":

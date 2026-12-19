@@ -11,6 +11,20 @@ const REACH = [1.51,1.389,1.115]
 const COST = [8,13,16]
 # Base damage of a clean jab, hook and uppercut: a fight takes a dozen or more clean shots.
 const POWER = [4.3,7.4,8.6]
+const ROCK_HP = 10.0
+const ROCK_WINDOW = .9
+var rocked = false
+var rock_left = 0.0
+var rock_start = Vector2.ZERO
+var retreat = Vector2.ZERO
+var step_from = []
+var fall_speed=0.0
+var rope_down=false
+var rope_load=0.0
+var fall_length = .68
+var support = 0
+var rock_turn = 0.0
+var windup = 0.0
 const DAZE = .95
 # The first part of the stagger: forced steps back, no punching.
 const DAZE_BACK = .6
@@ -97,6 +111,9 @@ var spin := 1
 # Knockout by a hook: one full turn on the spot before going down (radians, signed).
 var twist := 0.0
 var face_down := false
+var knockdown_fall := false
+var fall_pose := 0.0
+var recovery := 0.0
 var hang := 0.0
 var hang_w := 0.0
 var hang_cool := 0.0
@@ -111,6 +128,14 @@ var combo_bonus := 1.0
 var clinch_t := -1.0
 var clinch_role := 0
 var break_pose := 0.0
+var charging_right := false
+var charge_time := 0.0
+var charge_start_energy := 0.0
+var charge_w := 0.0
+var queued_charge := false
+var charged_attack := false
+var impact := 0.0
+var last_contact := Vector3.ZERO
 
 static func sat(x):
 	return clampf(x,0,1)
@@ -136,15 +161,64 @@ func _init(index,data,old=null):
 	energy=100.0
 	pose(0,1.97)
 
+func cancel_hands():
+	attack=-1
+	queued=-1
+	charging_right=false
+	charged_attack=false
+	queued_charge=false
+	charge_time=0
+	charge_w=0
+
+func start_rock():
+	rocked=true
+	rock_left=ROCK_WINDOW
+	cancel_hands()
+	guard=0
+	daze=0
+	hang=0
+	clinch_t=-1
+	vel=Vector2.ZERO
+	rock_start=pos
+	retreat=-dir*.43
+	for i in 2:
+		if absf(retreat[i])>.001:
+			retreat*=sat((LIMIT[i]-signf(retreat[i])*pos[i])/absf(retreat[i]))
+	if retreat.length()<.15: retreat=Vector2.ZERO
+	step_from=feet.duplicate()
+	support=1 if active==0 or (active<0 and (feet[0]-feet[1]).dot(xyz(dir,0))<0) else 0
+	active=-1
+
+func stagger_step():
+	var u=1.0-rock_left/ROCK_WINDOW
+	var progress=.62*curve(u/.36)+.38*curve((u-.35)/.32)
+	pos=rock_start+retreat*progress
+	for j in 2:
+		var first=j!=support
+		var p=sat(u/.31 if first else (u-.34)/.29)
+		var arc=sin(PI*p)
+		feet[j]=step_from[j]+xyz(retreat*curve(p),-step_from[j].y*curve(p)+arc*(.105 if first else .067)*sat(retreat.length()/.32))
+
 func advance(b,input,now,emit):
+	if rock_left>0:
+		rock_left=maxf(0,rock_left-DT)
+		stagger_step()
+		input={move=Vector2.ZERO,hand=-1,block=input.block and rock_left<ROCK_WINDOW*.22}
+		queued=-1
+		vel=Vector2.ZERO
 	var move:Vector2=input.move
 	if clinch_t>=0.0:
 		clinch_t+=DT
 		if clinch_t>.48:
 			clinch_t=-1.0
 			clinch_role=0
-	if input.hand>=0:
+	var released_charge=false
+	if input.get("release_right",false) and charging_right:
+		release_charge(now)
+		released_charge=true
+	if input.hand>=0 and not released_charge:
 		queued=input.hand
+		queued_charge=false
 		until=now+.18
 	stun=maxf(0,stun-DT)
 	daze=maxf(0,daze-DT)
@@ -162,16 +236,38 @@ func advance(b,input,now,emit):
 	hit=maxf(0,hit-DT)
 	if attack>=0:
 		# Tired punches take longer to extend and recover.
-		t+=DT*(.58+.42*sat(fatigue/50.0))
+		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*(.80 if charged_attack else 1.0)
 		if t>=END[attack]:
 			attack=-1
 			t=0
 			contact=-1
-	if now>until: queued=-1
+			charged_attack=false
+	if now>until:
+		queued=-1
+		queued_charge=false
 	if hp>0 and now-pain>3: hp=minf(100,hp+.45*DT)
 	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging
 	held=held+DT if blocking else 0.0
 	guard=sat(guard+DT*(9 if blocking else -9))
+	var wants_charge=bool(input.get("hold_right",false))
+	if wants_charge and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>=96.0:
+		charging_right=true
+		charge_time=0.0
+		charge_start_energy=energy
+		charge_w=0.0
+	if charging_right:
+		if wants_charge and not blocking and not stun and not hanging and queued<0:
+			charge_time=minf(4.5,charge_time+DT)
+			charge_w=move_toward(charge_w,1.0,DT*5.0)
+			if charge_time<=3.0: energy=maxf(0.0,energy-2.0*DT)
+			regen=.18
+		else:
+			charging_right=false
+			charge_time=0.0
+	elif queued_charge:
+		charge_w=1.0
+	elif not charged_attack:
+		charge_w=move_toward(charge_w,0.0,DT*6.0)
 	var gap=pos.distance_to(b.pos)
 	if attack<0 or t<START[attack]*.58 or t>LAND[attack]+.055:
 		var steering=queued>=0 or attack>=0 or gait>.45
@@ -185,20 +281,25 @@ func advance(b,input,now,emit):
 		t=0
 		contact=-1
 	if queued>=0 and attack<0 and not blocking and not stun and not backing and not hanging and guard<.2:
-		if energy>=COST[queued]:
+		var energy_cost=COST[queued]+(27 if queued_charge else 0)
+		if energy>=energy_cost:
 			attack=queued
+			charged_attack=queued_charge
 			t=0
 			contact=-1
 			drive=clampf(vel.dot(dir)*.11,-.13,.19)
 			fatigue=energy
 			arc=maxf(.92,minf(REACH[attack]*profile.reach,gap-.31))
-			energy-=COST[attack]
+			energy-=energy_cost
 			regen=.16
 			emit.call("swing",self,false)
+		elif queued_charge:
+			charge_w=0.0
+		queued_charge=false
 		queued=-1
-	if not regen and attack<0: energy=minf(100,energy+DT*(16 if blocking else 25)*profile.stamina)
+	if not regen and attack<0 and not charging_right: energy=minf(100,energy+DT*(16 if blocking else 25)*profile.stamina)
 	var stamina_drive=.42+.58*sat(energy/65.0)
-	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed
+	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
 	vel=vel.move_toward(move.limit_length()*(0.0 if stun else speed),(15 if move else 19)*DT*(.31 if stun else 1.0)*planted)
 	if attack>=0 and t>=START[attack] and t<START[attack]+DT and gap>1.45:
@@ -217,7 +318,16 @@ func advance(b,input,now,emit):
 	gait=lerpf(gait,sat(vel.length()/2.45),DT*16)
 	walk+=DT*(2+vel.length()*4.3)
 
+func release_charge(now):
+	queued=1
+	queued_charge=charge_time+0.00001>=3.0 and charge_start_energy>=96.0 and energy>=85.0
+	until=now+.24
+	charging_right=false
+	charge_time=0.0
+	return queued_charge
+
 func footwork(emit):
+	if rock_left>0: return
 	var stride=dir*(.292+.046*guard)+dir.orthogonal()*.2
 	var targets=[pos-stride+vel*.085,pos+stride+vel*.085]
 	if active<0:
@@ -253,6 +363,15 @@ func pose(now,target_height):
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
 	y=.81+flex
+	var u_rock=1.0-rock_left/ROCK_WINDOW
+	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
+	rock_turn=unsteady*sin(17*u_rock)*.23
+	if unsteady:
+		slip=dir.orthogonal()*(.09*sin(10*u_rock)*unsteady)
+		bend-=.13*unsteady*cos(u_rock*8)
+		flex-=.115*unsteady
+		y=.81+flex
+	windup=charge_w*(1-curve(u/.23)) if charged_attack else charge_w
 	keep_inside_ropes()
 	var shift=Vector2(sin(slip.x),sin(slip.y))
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
@@ -280,6 +399,11 @@ func pose(now,target_height):
 					front=lerpf(front,arc,1-pow(1-ext,2))
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
+		height-=.53*unsteady
+		if i==1 and windup>0:
+			front=lerpf(front,-.32,windup)
+			side=lerpf(side,.61,windup)
+			height=lerpf(height,1.43+.03*sin(now*23)*float(charge_time>=3),windup)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
 	if hang_w>0:
 		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
@@ -323,18 +447,24 @@ func check_contact(b):
 	if not block and torso_hit and (not head_hit or torso_dist<head_dist):
 		var body_scale=clampf(1.0-absf(p.y-b.torso.y)/maxf(.1,profile.glove_radius+b.profile.torso_radius),.45,1.0)
 		contact=t
-		return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="body",zone_scale=body_scale}
+		return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="body",zone_scale=body_scale,point=p}
 	contact=t
 	var head_scale=clampf(1.0-head_dist/maxf(.1,profile.glove_radius+b.profile.head_radius),.45,1.0)
-	return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="head",zone_scale=head_scale}
+	return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="head",zone_scale=head_scale,point=p}
 
 func resolve(b,c,now,emit):
+	var previous_hp=b.hp
 	var h=c.hand
 	var hard=h!=0
 	var parry=c.block and b.held<.21
-	var stamina_impact=.38+.62*sat(fatigue/65.0)
-	var impulse=(.88 if c.block else [2.17,3.5,2.45][h]*stamina_impact)*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
+	var stamina_impact=.52+.68*pow(sat(fatigue/100.0),1.45)
+	var charged=charged_attack and h==1
+	var precision=.78+.22*c.zone_scale
+	var impulse=(.88 if c.block else minf(5.2,[2.17,3.5,2.45][h]*stamina_impact*profile.power*precision*(1.34 if charged else 1.0)))*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
 	var power=POWER[h]*profile.power
+	if charged: power*=1.7
+	b.last_contact=c.get("point",b.head)
+	b.impact=stamina_impact*profile.power*c.zone_scale*(1.55 if charged else 1.0)
 	if c.block:
 		if not parry and b.hp>1:
 			b.hp=maxf(1,b.hp-power*.07)
@@ -362,7 +492,7 @@ func resolve(b,c,now,emit):
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
 		power*=c.zone_scale*randf_range(.92,1.08)
-		power*=(.30+.70*sat(fatigue/65.0))
+		power*=stamina_impact
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
 		if hard and fatigue>=50.0:
 			b.hp=maxf(0,b.hp-power)
@@ -371,14 +501,15 @@ func resolve(b,c,now,emit):
 		b.pain=now
 		b.chain=[]
 		b.combo=0
-		var direct_ko = hard and c.zone=="head" and h>=1 and fatigue>=95.0 and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and randf()<.24
+		var full_charge=charged and charge_start_energy>=96.0 and fatigue>=85.0
+		var direct_ko = hard and c.zone=="head" and h>=1 and (fatigue>=95.0 or full_charge) and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and randf() < (.55 if charged else .24)
 		if direct_ko:
 			b.hp=0.0
 			b.launch(dir,power,h)
 		elif not b.hp:
 			# Two knockdowns already: the third one stays down.
 			if b.knockdowns>=2: b.launch(dir,power,h)
-			else: b.knock_down(dir)
+			else: b.knock_down(dir,h,impulse,c.zone=="head")
 		b.hit=.17
 		b.received+=1
 		b.damage[int(hard)]+=1.32 if hard else 1.0
@@ -390,19 +521,30 @@ func resolve(b,c,now,emit):
 			# Body shots wear down the opponent's gas tank even when their raw damage is modest.
 			b.energy=maxf(0,b.energy-7.0*c.zone_scale)
 			b.regen=maxf(b.regen,.58)
-		b.tilt_v=[-2.65,5.8,.7][h]
-		if b.hp>0 and not b.hang and not b.hang_cool and b.against_rope(dir):
+		b.tilt_v=[-2.65,5.8,.7][h]*(1.0+minf(.75,b.impact*.45))
+		if h==2 and b.hp>0: b.lean_v+=minf(1.4,b.impact*.8)
+		if b.hp>0 and not b.rocked and previous_hp>ROCK_HP and b.hp<=ROCK_HP:
+			b.start_rock()
+		elif b.hp>0 and not b.rock_left and not b.hang and not b.hang_cool and b.against_rope(dir):
 			b.hang=HANG
 			b.hang_cool=HANG+HANG_REST
 			b.daze=0
 			emit.call("rope",b,true)
-		elif hard and b.hp>0:
+		elif hard and b.hp>0 and not b.rock_left:
 			b.daze=DAZE
 			b.vel+=dir*.5
 		b.attack=-1
+		b.charged_attack=false
+		b.charging_right=false
+		b.queued_charge=false
 		last_hit=now
 		score+=power
 		emit.call("hit",b,hard)
+		if charged:
+			charged_attack=false
+			charge_w=0.0
+	if c.block and not b.rocked and previous_hp>ROCK_HP and b.hp>0 and b.hp<=ROCK_HP:
+		b.start_rock()
 	lean_recoil(b,impulse,h,c.block)
 
 # Driven into the ropes: close to a rope line and pushed toward it.
@@ -414,13 +556,17 @@ func against_rope(push):
 			return true
 	return false
 
-func knock_down(push):
+func knock_down(push,hand=0,hit_force=0.0,head_hit=false):
 	floored=true
 	face_down=false
+	# A clean, heavy head shot takes him off his feet; a softer knockdown folds to one knee.
+	knockdown_fall=head_hit and hand>0 and hit_force>=3.25
+	fall_pose=0.0
+	recovery=0.0
 	knockdowns+=1
 	kneel=0.0
 	fall_dir=push
-	vel=push*.9
+	begin_fall(push,false)
 	attack=-1
 	guard=0
 	hang=0
@@ -431,49 +577,125 @@ func knock_down(push):
 
 # Back on his feet after a knockdown.
 func get_up():
+	if rope_down:
+		var stride=dir*.292+dir.orthogonal()*.2
+		feet=[xyz(pos-stride,0),xyz(pos+stride,0)]
+	rope_down=false
+	rope_load=0.0
+	hang_w=0
 	floored=false
+	rocked=false
+	rock_turn=0
+	down=0
+	land_time=-1
+	landed=false
+	fall_dir=Vector2.ZERO
+	stun=0
+	lean=0
+	tilt=0
+	lean_v=0
+	tilt_v=0
+	slip=Vector2.ZERO
+	knockdown_fall=false
+	fall_pose=0.0
+	recovery=0.0
 	hp=maxf(hp,RISE_HP[mini(knockdowns,2)-1])
 	energy=maxf(energy,60)
 	vel=Vector2.ZERO
 
 func lean_recoil(b,impulse,h,block):
 	b.lean_v+=impulse*(2.18 if h==2 else 1.42)
-	b.vel+=dir*impulse+dir.orthogonal()*(impulse*.44 if h==1 and not block else 0.0)
+	if b.hp<=0 or b.rock_left>0:
+		b.vel=Vector2.ZERO
+	else:
+		b.vel+=dir*impulse+dir.orthogonal()*(impulse*.44 if h==1 and not block else 0.0)
 	vel-=dir*.33
 
-# The finishing punch decides the fall. Nobody is thrown out of the ring any more:
-# jab - slumps down almost on the spot; hook - spins round once, then drops;
-# uppercut - lifted a little up and back, lands on the back.
-func launch(axis,power,h):
-	launch_dir=(axis-axis.orthogonal()*clampf(axis.cross(vel)*.065,-.19,.19)).normalized()
-	fall_dir=launch_dir
+func begin_fall(axis,ko):
+	cancel_hands()
+	rock_left=0
+	hang=0
+	daze=0
+	clinch_t=-1
+	vel=Vector2.ZERO
+	support=0 if feet[0].y<=feet[1].y else 1
+	active=-1
+	# A rope behind the shoulders can catch both arms before the hips drop.
+	var best_rope=0.0
+	for i in 2:
+		var normal=Vector2.ZERO
+		normal[i]=signf(pos[i])
+		var gap=ROPE[i]-absf(pos[i])
+		var alignment=-dir.dot(normal)
+		if gap<1.12 and alignment>.51 and axis.dot(normal)>.18 and alignment/gap>best_rope:
+			best_rope=alignment/gap
+			rope_n=normal
+	if best_rope>0:
+		rope_down=true
+		knockdown_fall=true
+		fall_dir=rope_n
+		fall_length=.72 if ko else .85
+		hang_w=0
+		return
+	if not ko and not knockdown_fall:
+		fall_dir=axis
+		return
+	fall_speed=(1.53 if ko else .94)+minf(.52,impact*.32)
+	# Choose a clear landing corridor once, including headgear and shoulder width.
+	var best=-INF
+	for n in 64:
+		var v=Vector2.from_angle(n*TAU/64)
+		var edge=(pos+v*2.28).abs()+v.orthogonal().abs()*.49
+		var excess=(edge-ROPE+Vector2.ONE*.11).max(Vector2.ZERO)
+		var rank=v.dot(axis)-100*excess.length()
+		if rank>best:
+			best=rank
+			fall_dir=v
+
+func launch(axis,_power,_h):
+	knockdown_fall=true
 	face_down=false
-	over=false
-	spin=1 if h else -1
-	twist=0.0
-	match h:
-		0:
-			vel=launch_dir*1.2
-			vertical=0.0
-		1:
-			twist=TAU*spin
-			vel=launch_dir*1.1
-			vertical=1.1
-		_:
-			vel=launch_dir*2.0
-			vertical=4.3
-	# Preserve a little of the receiving fighter's momentum; this keeps falls
-	# responsive to the actual hit instead of playing one fixed animation.
-	vel+=launch_dir*clampf(power*.035,.12,.48)
-	lean_v+=clampf(power*.22,1.0,2.4)
+	begin_fall(axis,true)
+
+func settle(dt,emit):
+	down+=dt
+	if rope_down:
+		var u=sat(down/fall_length)
+		rope_load=curve((u-.12)/.35)
+		if u>=.47 and not landed:
+			landed=true
+			land_time=down
+			emit.call("rope",self,true)
+		return
+	if landed: return
+	# Inverted pendulum, I/m = r? + k?. The pivot switches from heels to hips.
+	var hips=fall_pose>=.54
+	var r=.69 if hips else 1.14
+	var k=.43 if hips else .59
+	var gravity=9.81*r*sin(fall_pose*PI*.5)/(r*r+k*k)
+	fall_speed+=gravity*dt
+	var angle=fall_pose*PI*.5+fall_speed*dt
+	fall_pose=sat(angle/(PI*.5))
+	if not hips and fall_pose>=.54: fall_speed*=.83
+	if fall_pose>=1:
+		landed=true
+		land_time=down
+		fall_speed=0
+		emit.call("land",self,false)
 
 func countout_fall():
+	if knockdown_fall:
+		floored=false
+		return
 	# Losing balance after the count: knees release, then chest and limbs follow
 	# the remaining shove into a low, face-down canvas impact.
 	floored=false
 	# Keep the counted-out fighter's kneeling support pose as the chest starts to tip.
 	kneel=1.0
 	face_down=true
+	knockdown_fall=false
+	fall_pose=0.0
+	recovery=0.0
 	over=false
 	landed=false
 	cleared=false
@@ -486,6 +708,9 @@ func countout_fall():
 	land_time=-1.0
 
 func fly(emit):
+	if knockdown_fall:
+		settle(DT,emit)
+		return
 	down+=DT
 	if over:
 		var drag=7.4 if landed else .15

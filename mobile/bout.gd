@@ -16,6 +16,8 @@ var round_no=1
 var wait=0.0
 var freeze=0.0
 var shake=0.0
+var shake_time=0.0
+var shake_peak=0.0
 var cheer=0.0
 var notice=0.0
 var status=""
@@ -62,6 +64,8 @@ func reset(recover=false):
 	remaining=60.0
 	freeze=0.0
 	shake=0.0
+	shake_time=0.0
+	shake_peak=0.0
 	notice=0.0
 	status=""
 	pop=""
@@ -114,11 +118,18 @@ func notify(kind,b,strong):
 			notice=.46
 			last_action=now
 		"hit":
-			shake=.123 if strong else .069
-			freeze=.082 if strong else .047
+			var a=pair[1-b.id]
+			var impact=clampf(b.impact/1.5,0.0,1.0)
+			if a.charged_attack:
+				shake=.25
+				shake_peak=.25
+				shake_time=1.0
+				freeze=.024
+			else:
+				shake=maxf(shake,.035+impact*(.09 if strong else .045))
+				freeze=.008+impact*(.016 if strong else .006)
 			cheer=1.0
 			status="ХУК СБОКУ" if b.flank else ["ЛЕВЫЙ ПРЯМОЙ","ПРАВЫЙ ХУК","АППЕРКОТ"][b.strike]
-			var a=pair[1-b.id]
 			if a.combo_name: status=a.combo_name+"!"
 			if a.combo>1: status+="   КОМБО ×"+str(a.combo)
 			notice=.59
@@ -162,16 +173,28 @@ func knocked(dt,inputs):
 	b.attack=-1
 	b.guard=0
 	b.hang=0
-	b.vel=b.vel.move_toward(Vector2.ZERO,dt*4)
-	b.pos+=b.vel*dt
-	b.pos=b.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
-	b.kneel=move_toward(b.kneel,0.0 if rising else 1.0,dt*(1.4 if rising else 2.2))
-	# Keep his standing stance under him while he slides: rising then blends into feet
-	# that are where they should be, instead of stretching the legs to where he went down.
-	var stride=b.dir*.292+b.dir.orthogonal()*.2
-	b.feet=[Boxer.xyz(b.pos-stride,0),Boxer.xyz(b.pos+stride,0)]
-	b.active=-1
-	b.pose(now,a.profile.head_height)
+	if b.knockdown_fall:
+		if rising:
+			b.recovery=minf(1.0,b.recovery+dt/1.55)
+			if b.rope_down:
+				b.rope_load=1-Boxer.curve((b.recovery-.32)/.44)
+			else:
+				b.fall_pose=1.0-Boxer.curve((b.recovery-.18)/.4)
+				b.kneel=Boxer.curve((b.recovery-.19)/.39)*(1-Boxer.curve((b.recovery-.68)/.32))
+		else:
+			b.settle(dt,notify)
+	else:
+		b.kneel=move_toward(b.kneel,0.0 if rising else 1.0,dt*(1.4 if rising else 2.2))
+	if rising:
+		var stride=b.dir*.292+b.dir.orthogonal()*.2
+		for j in 2:
+			if b.rope_down: continue
+			b.feet[j]=b.feet[j].lerp(Boxer.xyz(b.pos+stride*(2*j-1),0),dt*10)
+		b.rock_turn=0
+		b.slip=b.slip.move_toward(Vector2.ZERO,dt*2)
+		b.lean=move_toward(b.lean,0,dt*2)
+		b.tilt=move_toward(b.tilt,0,dt*2)
+		b.pose(now,a.profile.head_height)
 	# The other fighter backs off to a neutral spot while the count runs.
 	var away=(a.pos-b.pos).normalized() if a.pos!=b.pos else a.dir*-1
 	var spot=(b.pos+away*3.2).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
@@ -185,7 +208,7 @@ func knocked(dt,inputs):
 	a.footwork(notify)
 	a.pose(now,b.profile.head_height)
 	if rising:
-		if b.kneel<=0:
+		if (b.knockdown_fall and b.recovery>=1.0) or (not b.knockdown_fall and b.kneel<=0):
 			b.get_up()
 			phase="fight"
 			downed=-1
@@ -212,8 +235,10 @@ func knocked(dt,inputs):
 			changed.emit()
 			event.emit("ko",b,true)
 			return
+	if b.knockdown_fall and not b.landed: return
 	if (b.id==0 and fill>=1) or (b.id==1 and rise_at>0 and counted>=rise_at):
 		rising=true
+		b.recovery=0.0
 		pop="ВСТАЁТ!"
 		cheer=1.2
 		event.emit("rise",b,true)
@@ -227,7 +252,7 @@ func constrain():
 	var gap=a.pos.distance_to(b.pos)
 	var axis=a.pos.direction_to(b.pos) if gap>.0001 else a.dir
 	var closing=(a.vel-b.vel).dot(axis)
-	if now>=clinch_ready and gap<=separation+.045 and closing>.18 and a.attack<0 and b.attack<0 and a.hang<=0 and b.hang<=0:
+	if not a.rock_left and not b.rock_left and now>=clinch_ready and gap<=separation+.045 and closing>.18 and a.attack<0 and b.attack<0 and a.hang<=0 and b.hang<=0:
 		start_clinch(a,b,axis)
 	for j in 8:
 		var d=a.pos.distance_to(b.pos)
@@ -238,8 +263,11 @@ func constrain():
 		if d<safe_gap:
 			var n=a.pos.direction_to(b.pos) if d else a.dir
 			var delta=n*(safe_gap-d)*.5
-			a.pos-=delta
-			b.pos+=delta
+			if a.rock_left: b.pos+=2*delta
+			elif b.rock_left: a.pos-=2*delta
+			else:
+				a.pos-=delta
+				b.pos+=delta
 			var impulse=minf(0,(b.vel-a.vel).dot(n))*.56
 			a.vel+=n*impulse
 			b.vel-=n*impulse
@@ -288,12 +316,20 @@ func tick(inputs):
 	if phase=="pause": return
 	tick_id+=1
 	now+=DT
-	shake*=.895
+	if shake_time>0.0:
+		shake_time=maxf(0.0,shake_time-DT)
+		shake=shake_peak*shake_time
+	else:
+		shake*=.895
 	cheer=maxf(0,cheer-DT*.56)
 	if freeze>0:
 		for i in 2:
-			if inputs[i].hand>=0:
+			if pair[i].rock_left>0: continue
+			if inputs[i].get("release_right",false) and pair[i].charging_right:
+				pair[i].release_charge(now)
+			elif inputs[i].hand>=0:
 				pair[i].queued=inputs[i].hand
+				pair[i].queued_charge=false
 				pair[i].until=now+.18
 		freeze-=DT
 		return

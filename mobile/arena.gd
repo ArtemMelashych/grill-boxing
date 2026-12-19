@@ -204,7 +204,7 @@ func fx(kind,b,strong):
 	for i in (10 if low else (42 if strong else 16)):
 		cursor=(cursor+1)%drops.size()
 		var q=drops[cursor]
-		q.pos=b.head+B.xyz(b.dir*.26,-.22)
+		q.pos=b.last_contact
 		q.size=Vector3(1,1,2.5)*randf_range(.017,.046)
 		q.vel=Vector3(randf_range(-2.9,2.9),randf_range(.59,3.98),randf_range(-2.15,2.15))-B.xyz(b.dir,0)*(4.95 if strong else 1.55)
 		q.life=(.49 if strong else .29)+randf()*.28
@@ -230,12 +230,12 @@ func update(game,dt,sound):
 	var b=game.pair[1]
 	var now=game.now
 	var down=a if a.down else b
-	var ko=B.curve(down.down/.6)
+	var ko=B.curve(down.fall_pose if down.knockdown_fall else down.down/.6)
 	var depth=absf(a.pos.y-b.pos.y)
 	var gap=absf(a.pos.x-b.pos.x)
 	var align=B.curve(1-gap/2.05)
 	var aspect=get_viewport().get_visible_rect().size.aspect()
-	var distance=maxf(7.43+.75*depth,(gap*.5+1.42+down.down*.36)/maxf(.25,aspect*tan(deg_to_rad(camera.fov)*.5))+depth*.45)
+	var distance=maxf(7.43+.75*depth,(gap*.5+1.42+ko*.36)/maxf(.25,aspect*tan(deg_to_rad(camera.fov)*.5))+depth*.45)
 	var f=1-exp(-dt*9)
 	if game.phase=="intro": distance=8.55
 	var center=(a.pos+b.pos)*.5+down.fall_dir*ko*Vector2(.62,.94)
@@ -291,6 +291,7 @@ func update(game,dt,sound):
 			if p.over and (margin<-.46 or p.lift>1.3): continue
 			var force=B.sat(1-margin/.21)*(.105+.11*B.sat(p.hit*6))
 			# Someone hanging on this rope pulls it out and down.
+			if p.rope_down and p.rope_n[r.axis]==r.s: force=maxf(force,.19*p.rope_load)
 			if p.hang_w>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.24*p.hang_w)
 			if force>load_force:
 				load_force=force
