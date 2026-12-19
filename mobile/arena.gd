@@ -4,6 +4,8 @@ const B=preload("res://boxer.gd")
 var stage
 var camera=Camera3D.new()
 var key=DirectionalLight3D.new()
+var rim=DirectionalLight3D.new()
+var world_env:Environment
 var dolls=[]
 var crowd=[]
 var crowds_by_mesh=[]
@@ -33,31 +35,30 @@ func _ready():
 	backdrop.material_override=fabric
 	camera.add_child(backdrop)
 	backdrop.position.z=-45
-	var env=Environment.new()
-	env.background_mode=Environment.BG_COLOR
-	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color("f3e6ef")
-	env.ambient_light_energy=.38
+	world_env=Environment.new()
+	world_env.background_mode=Environment.BG_COLOR
+	world_env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	world_env.ambient_light_color=Color("aab8d2")
+	world_env.ambient_light_energy=.29
 	# No tone mapping or colour adjustment: in the Compatibility renderer either one adds a
 	# full-screen pass, which measured as about a third of the frame on the GPU.
-	camera.environment=env
+	camera.environment=world_env
 	camera.fov=33
 	camera.far=60
 	add_child(camera)
 	add_child(key)
 	# Ring lights hang overhead: a steep key keeps shadows short and under the fighters.
 	key.rotation_degrees=Vector3(-66,-24,0)
-	key.light_color=Color("fff1db")
-	key.light_energy=.84
+	key.light_color=Color("ffe7ce")
+	key.light_energy=.82
 	key.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 	# The ring is about 10 m across: a tighter shadow range spends the map's texels on it, so edges come out crisp.
-	key.directional_shadow_max_distance=13
+	key.directional_shadow_max_distance=10
 	key.shadow_normal_bias=.45
 	key.shadow_blur=1.4
-	var rim=DirectionalLight3D.new()
 	rim.rotation_degrees=Vector3(-28,151,0)
-	rim.light_color=Color("d4e4ff")
-	rim.light_energy=.54
+	rim.light_color=Color("c7d9ff")
+	rim.light_energy=.38
 	add_child(rim)
 	stage=preload("res://boxing.glb").instantiate()
 	add_child(stage)
@@ -176,8 +177,14 @@ func sync_fans():
 
 func quality(enabled):
 	low=enabled
-	key.shadow_enabled=not low
-	key.light_energy=.84 if low else .58
+	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
+	key.shadow_enabled=true
+	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
+	key.light_energy=.82 if not low else .53
+	rim.light_color=Color("c7d9ff") if not low else Color("d4e4ff")
+	rim.light_energy=.38 if not low else .27
+	world_env.ambient_light_color=Color("aab8d2") if not low else Color("c4b8a5")
+	world_env.ambient_light_energy=.29 if not low else .22
 	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
 	resize()
 

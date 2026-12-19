@@ -32,6 +32,8 @@ var counted=0
 var fill=0.0
 var rise_at=-1
 var rising=false
+var clinch_ready=0.0
+var break_t=0.0
 var pop_until=0.0
 var rng=RandomNumberGenerator.new()
 
@@ -153,7 +155,7 @@ func start_down(b):
 	changed.emit()
 	event.emit("knockdown",b,true)
 
-func knocked(dt):
+func knocked(dt,inputs):
 	var b=pair[downed]
 	var a=pair[1-downed]
 	count_t+=dt
@@ -174,7 +176,12 @@ func knocked(dt):
 	var away=(a.pos-b.pos).normalized() if a.pos!=b.pos else a.dir*-1
 	var spot=(b.pos+away*3.2).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
 	var go=(spot-a.pos)
-	a.advance(b,{move=go.normalized()*minf(1,go.length()*2)*.7,hand=-1,block=false},now,notify)
+	var command=inputs[a.id]
+	var auto_move=go.normalized()*minf(1,go.length()*2)*.7
+	var move=command.move if a.id==0 and command.move.length()>.05 else auto_move
+	var hand=command.hand if a.id==0 else -1
+	var blocking=command.block if a.id==0 else false
+	a.advance(b,{move=move,hand=hand,block=blocking},now,notify)
 	a.footwork(notify)
 	a.pose(now,b.profile.head_height)
 	if rising:
@@ -194,16 +201,16 @@ func knocked(dt):
 		event.emit("beep",null,false)
 		if n>=10:
 			# Counted out.
-			b.floored=false
-			b.launch(b.fall_dir,0,0)
-			b.vel*=.3
-			phase="ko"
+			b.countout_fall()
 			downed=-1
+			cheer=1.5
+			b.hp=0.0
+			phase="ko"
 			wait=0.0
 			pop="НОКАУТ!"
-			cheer=1.5
+			freeze=.08
 			changed.emit()
-			event.emit("ko",null,true)
+			event.emit("ko",b,true)
 			return
 	if (b.id==0 and fill>=1) or (b.id==1 and rise_at>0 and counted>=rise_at):
 		rising=true
@@ -217,12 +224,20 @@ func constrain():
 	var a=pair[0]
 	var b=pair[1]
 	var separation=a.profile.body_radius+b.profile.body_radius
+	var gap=a.pos.distance_to(b.pos)
+	var axis=a.pos.direction_to(b.pos) if gap>.0001 else a.dir
+	var closing=(a.vel-b.vel).dot(axis)
+	if now>=clinch_ready and gap<=separation+.045 and closing>.18 and a.attack<0 and b.attack<0 and a.hang<=0 and b.hang<=0:
+		start_clinch(a,b,axis)
 	for j in 8:
 		var d=a.pos.distance_to(b.pos)
 		var dirty=false
-		if d<separation:
+		# Give the procedural arms and gloves a little extra room during the shove.
+		# The old body-only radius let the rendered forearms overlap in a clinch.
+		var safe_gap=separation+(.32 if a.clinch_t>=0.0 or b.clinch_t>=0.0 else .06)
+		if d<safe_gap:
 			var n=a.pos.direction_to(b.pos) if d else a.dir
-			var delta=n*(separation-d)*.5
+			var delta=n*(safe_gap-d)*.5
 			a.pos-=delta
 			b.pos+=delta
 			var impulse=minf(0,(b.vel-a.vel).dot(n))*.56
@@ -237,6 +252,27 @@ func constrain():
 					p.vel[i]*=-.29
 					dirty=true
 		if not dirty: break
+
+func start_clinch(a,b,axis):
+	# Better stamina and strength decide who gets the brief two-handed shove.
+	var score_a=a.energy+a.profile.power*18.0
+	var score_b=b.energy+b.profile.power*18.0
+	var pusher=a if score_a>=score_b else b
+	var pushed=b if pusher==a else a
+	var away=axis if pusher==a else -axis
+	pusher.clinch_t=0.0
+	pusher.clinch_role=1
+	pushed.clinch_t=0.0
+	pushed.clinch_role=-1
+	pusher.energy=maxf(0,pusher.energy-1.6)
+	pushed.energy=maxf(0,pushed.energy-2.2)
+	pusher.pos-=away*.075
+	pushed.pos+=away*.14
+	pusher.vel-=away*.45
+	pushed.vel+=away*1.45
+	clinch_ready=now+.9
+	shake=maxf(shake,.035)
+	event.emit("clinch",pushed,true)
 
 func simulate(inputs):
 	for i in 2: pair[i].advance(pair[1-i],inputs[i],now,notify)
@@ -276,7 +312,7 @@ func tick(inputs):
 				pop=str(ceili(wait))
 				event.emit("beep",null,false)
 		"down":
-			knocked(DT)
+			knocked(DT,inputs)
 			for i in 2:
 				if inputs[i].hand>=0: mash(i)
 		"fight":
@@ -292,11 +328,11 @@ func tick(inputs):
 			var floored=pair[0] if pair[0].floored else (pair[1] if pair[1].floored else null)
 			if floored: start_down(floored)
 			elif pair[0].hp<=0 or pair[1].hp<=0:
+				status=""
+				cheer=1.5
 				phase="ko"
 				wait=0.0
 				pop="НОКАУТ!"
-				status=""
-				cheer=1.5
 				freeze=.124
 				changed.emit()
 				event.emit("ko",null,true)
@@ -310,7 +346,13 @@ func tick(inputs):
 					finish(-1 if not d else (0 if d>0 else 1),false)
 				else:
 					phase="break"
-					wait=3.3
+					wait=6.5
+					break_t=0.0
+					for a in pair:
+						a.break_pose=0.0
+						a.attack=-1
+						a.queued=-1
+						a.guard=0.0
 					pop="ПЕРЕРЫВ"
 					status=("Ничья" if absf(diff)<=.001 else label(best)+" берёт раунд")+"  ·  +24 здоровья"
 					changed.emit()
@@ -318,6 +360,29 @@ func tick(inputs):
 					event.emit("bell",null,true)
 		"break":
 			wait-=DT
+			break_t+=DT
+			var touching=break_t>=2.15 and break_t<2.65
+			for a in pair:
+				a.attack=-1
+				a.queued=-1
+				a.guard=0.0
+				var target:Vector2
+				var speed:float
+				if break_t<2.65:
+					target=Vector2(-.34 if a.id==0 else .34,0.0)
+					speed=3.8 if break_t<2.15 else 0.0
+				else:
+					target=Vector2(-3.28 if a.id==0 else 3.28,0.0)
+					speed=4.2 if break_t<4.2 else 0.0
+				var offset=target-a.pos
+				var desired=offset.normalized()*minf(speed,offset.length()*2.4) if speed>0.0 and offset.length()>.025 else Vector2.ZERO
+				a.vel=a.vel.move_toward(desired,12.0*DT)
+				a.pos+=a.vel*DT
+				var look=Vector2(-a.pos.x,0.0).normalized()
+				if look.length()>.1: a.dir=a.dir.slerp(look,1.0-exp(-DT*8.0)).normalized()
+				a.break_pose=Boxer.curve(minf(1.0,(break_t-2.11)/.13)) if touching else (1.0-Boxer.curve((break_t-2.49)/.16) if break_t>=2.49 and break_t<2.65 else 0.0)
+				a.footwork(notify)
+				a.pose(now,pair[1-a.id].profile.head_height)
 			if wait<=0: begin(true)
 		"ko":
 			wait+=DT

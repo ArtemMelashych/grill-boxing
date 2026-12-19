@@ -43,6 +43,9 @@ func layout():
 			var k=v.x/data.w
 			cut=Rect2(data.l*k,data.t*k,v.x-(data.l+data.r)*k,v.y-(data.t+data.b)*k)
 	area=cut.grow(-16)
+	var top_gap=maxf(20.0,v.y*.035)
+	area.position.y+=top_gap
+	area.size.y-=top_gap
 	compact=area.size.x<1240
 	pad.layout(area)
 	queue_redraw()
@@ -67,7 +70,10 @@ func txt(s,x,y,sz,c=MILK,heavy=true,outline=0):
 func btn(action,s,x,y,w,h,fill=INK,c=MILK,sz=19,active=false):
 	var rect=Rect2(x-w/2,y-h/2,w,h)
 	panel(rect,fill,mini(15,int(h*.31)),MILK if active else Color("ffffff44"),2 if active else 1)
-	txt(s,x,y-1,sz,c)
+	var face=bold
+	var text_w=face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+	var fitted=minf(sz,minf((w-18.0)*sz/maxf(1.0,text_w),h*.58))
+	txt(s,x,y-1,maxi(10,roundi(fitted)),c)
 	buttons.append([rect,action])
 
 func click(p):
@@ -83,48 +89,86 @@ func draw_corner(i,choosing):
 	var w=minf(445,area.size.x*.349)
 	var x=area.position.x if not i else area.end.x-w
 	var y=area.position.y
-	panel(Rect2(x,y,w,97),INK,16,col,2)
+	panel(Rect2(x,y,w,92),Color("10162bea"),18,Color(col,0.82),2)
 	var role="ВЫ" if not i else "БОТ"
-	panel(Rect2(x+12,y+10,65,29),col,7)
-	txt(role,x+44,y+24,16)
-	txt(game.label(i),x+w*.49,y+24,22)
-	txt("%d HP"%ceili(a.hp),x+w-63,y+24,19,GOLD)
+	panel(Rect2(x+12,y+11,65,27),col,9)
+	txt(role,x+44,y+24,15)
+	txt(game.label(i),x+w*.49,y+25,21)
+	txt("%d HP"%ceili(a.hp),x+w-63,y+25,18,GOLD)
 	for j in 2:
-		var rect=Rect2(x+15,y+47+j*23,w-30,16 if not j else 9)
-		panel(rect,Color("323852"),4)
+		var rect=Rect2(x+15,y+49+j*21,w-30,13 if not j else 7)
+		panel(rect,Color("303a55"),5)
 		var value=(a.energy if j else a.hp)/100
 		rect.size.x*=value
 		if value>.005: panel(rect,GOLD if j else col,4)
 	for j in 3:
-		draw_circle(Vector2(x+w-16-j*16,y+90),4,GOLD if j<a.wins else Color("566480"))
+		draw_circle(Vector2(x+w-17-j*15,y+83),3.5,GOLD if j<a.wins else Color("566480"))
 	if choosing:
 		var count=game.roster.size()
 		var width=w/count
 		for j in count:
 			var picked=game.picks[i]==j
-			btn("pick%d:%d"%[i,j],game.roster[j].title,x+width*(j+.5),y+130,width-6,48,col if picked else INK,MILK,mini(19,int((width-14)/maxf(1,game.roster[j].title.length()*.6))),picked)
+			var item_w=width-10
+			btn("pick%d:%d"%[i,j],game.roster[j].title,x+width*(j+.5),y+119,item_w,42,col if picked else Color("131a30ed"),MILK,mini(18,int((item_w-18)/maxf(1,game.roster[j].title.length()*.59))),picked)
+		var picked_profile=game.roster[game.picks[i]]
+		var stats=[["СКОРОСТЬ",picked_profile.speed],["СИЛА",picked_profile.power],["ВЫНОСЛИВОСТЬ",picked_profile.stamina]]
+		if compact:
+			# Keep all three attributes in the exposed outer columns beside the larger center menu.
+			var menu_w=minf(480,area.size.x-32)
+			var sx=x+12 if not i else area.get_center().x+menu_w*.5+12
+			var row_w=(area.get_center().x-menu_w*.5-8-(x+12)) if not i else (x+w-12-sx)
+			var label_w=58.0
+			var value_w=29.0
+			var bar_w=maxf(24,row_w-label_w-value_w-12)
+			for j in 3:
+				var sy=y+174+j*22
+				txt(stats[j][0],sx+label_w*.5,sy,10,LIGHT)
+				var bar=Rect2(sx+label_w+4,sy-4,bar_w,8)
+				panel(bar,Color("323852"),4)
+				panel(Rect2(bar.position,Vector2(bar.size.x*clampf(stats[j][1],0,1.3)/1.3,bar.size.y)),GOLD if picked_profile.model_index==game.picks[i] else col,4)
+				txt("%d"%roundi(stats[j][1]*100),bar.end.x+value_w*.5+3,sy,12,MILK)
+		else:
+			var stat_w=(w-34)/3.0
+			for j in 3:
+				var sx=x+17+j*stat_w
+				var card=Rect2(sx,y+169,stat_w-8,55)
+				panel(card,Color("11172bc9"),11,Color("ffffff18"),1)
+				txt(stats[j][0],sx+stat_w*.5,y+181,10,LIGHT)
+				var bar=Rect2(sx+9,y+194,stat_w-26,7)
+				panel(bar,Color("323852"),4)
+				panel(Rect2(bar.position,Vector2(bar.size.x*clampf(stats[j][1],0,1.3)/1.3,bar.size.y)),GOLD if picked_profile.model_index==game.picks[i] else col,4)
+				txt("%d"%roundi(stats[j][1]*100),sx+stat_w*.5,y+215,13,MILK)
 
 func draw_pad():
 	var center=pad.stick
 	var held=pad.fingers.values()
-	draw_circle(center,pad.radius,Color("0a153ec9"))
-	draw_arc(center,pad.radius,0,TAU,64,Color("91d7ff"),3,true)
-	for j in 4:
-		var dir=Vector2.from_angle(PI*.5*j)
-		draw_line(center+dir*65,center+dir*76,Color("b1dbff"),4,true)
+	draw_circle(center,pad.radius+8,Color("07102055"))
+	draw_circle(center,pad.radius,Color("111a308c"))
+	draw_arc(center,pad.radius,0,TAU,64,Color("91d7ff9a"),3,true)
+	draw_arc(center,pad.radius*.76,0,TAU,64,Color("91d7ff32"),2,true)
+	for j in 8:
+		var dir=Vector2.from_angle(TAU*j/8.0)
+		draw_line(center+dir*(pad.radius-10),center+dir*(pad.radius-4),Color("c3e3ff70"),2,true)
 	var knob=center+pad.move*pad.radius*.64
-	draw_circle(knob,40,BLUE)
-	draw_arc(knob,39,0,TAU,48,MILK,2,true)
+	var knob_r=clampf(pad.radius*.43,34,46)
+	draw_circle(knob,knob_r+4,Color("06101f55"))
+	draw_circle(knob,knob_r,Color("1478edc9"))
+	draw_circle(knob-Vector2(0,knob_r*.12),knob_r*.72,Color("3998ffb8"))
+	draw_arc(knob,knob_r,0,TAU,48,Color("fff6dfcc"),2,true)
 	txt("✦" if font.has_char(10022) else "+",knob.x,knob.y,26)
 	for j in 4:
 		var p=pad.centers[j]
 		var pressed=j in held or [KEY_Q,KEY_E,KEY_Z,KEY_R][j] in pad.keys
-		var r=51 if j==3 else 46
-		draw_circle(p,r,GOLD if pressed else (Color("17438be9") if j==3 else Color("11162cec")))
-		draw_arc(p,r,0,TAU,50,MILK if pressed else (Color("81cfff") if j==3 else GOLD),3,true)
+		var r=pad.block_radius if j==2 else pad.action_radius
+		draw_circle(p,r+5,Color("07102055"))
+		var idle=Color("263651b8") if j==3 else Color("111a30b8")
+		draw_circle(p,r,GOLD if pressed else idle)
+		draw_arc(p,r,0,TAU,56,MILK if pressed else (Color("9bd7ffdf") if j==3 else Color("ffcc49d0")),3,true)
 		var color=INK if pressed else MILK
-		txt(["Л","П","А","БЛОК"][j],p.x,p.y-8,23 if j==3 else 30,color)
-		txt(["Прямой","Хук","Апперкот","Защита"][j],p.x,p.y+18,15,color,false)
+		var glyph_size=clampi(roundi(r*.49),24,32)
+		var label_size=clampi(roundi(r*.25),13,16)
+		txt(["Л","П","БЛОК","А"][j],p.x,p.y-9,glyph_size,color)
+		txt(["Прямой","Хук","Защита","Апперкот"][j],p.x,p.y+roundi(r*.36),label_size,color,false)
 
 # Draw the fight layout once at start-up (under the splash) so its fonts and shapes are
 # ready; otherwise the first frame of the countdown stalls.
@@ -174,9 +218,10 @@ func draw_frame():
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down"]:
 		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
-		if playing: draw_pad()
+		if playing or (game.phase=="down" and game.downed==1): draw_pad()
 		var counting=game.phase=="down"
-		if game.pop: txt(game.pop,x,center-70 if counting else (center if game.phase=="count" else y+170),78 if game.phase=="count" or (counting and game.pop.length()<3) else 45,GOLD,true,12)
+		if game.pop:
+			txt(game.pop,x,center-70 if counting else (center if game.phase=="count" else y+170),78 if game.phase=="count" or (counting and game.pop.length()<3) else 45,GOLD,true,12)
 		if counting and game.downed==0 and not game.rising:
 			# Get-up: tap the big button; the bar shows how close you are.
 			var bar=Rect2(x-190,center+150,380,22)
@@ -188,31 +233,49 @@ func draw_frame():
 		if not OS.has_feature("mobile") and not pad.touch_active: txt("WASD    •    Q  Прямой    E  Хук    Z  Апперкот    R  Блок",x,bottom-28,16,MILK,true,6)
 		return
 	var paused=game.phase=="pause"
-	var cy=center+6
-	var w=422
-	var h=310 if paused else 388
+	var cy=center+10 if game.phase=="intro" else center+6
+	var w=minf(620,area.size.x-32) if game.phase=="intro" else minf(422,area.size.x-32)
+	var h=250 if game.phase=="intro" else minf(310 if paused else 388,area.size.y-32)
+	var vertical_scale=1.0 if game.phase=="intro" else h/(310.0 if paused else 388.0)
 	panel(Rect2(x-w*.5,cy-h*.5,w,h),Color("0d1228f3"),26,Color("f5cb7277"),2)
 	if paused:
 		txt("ПАУЗА",x,cy-101,46,GOLD)
 		btn("start","ПРОДОЛЖИТЬ",x,cy-22,344,66,GOLD,INK,26)
 		btn("menu","В меню",x,cy+63,344,54)
 	else:
-		if game.phase=="intro":
-			txt("ГРИЛЬ",x,cy-140,51)
-			txt("БОКС",x,cy-82,66,GOLD)
-		else:
+		if game.phase!="intro":
 			var result="НИЧЬЯ" if game.winner<0 else ("ПОБЕДА" if game.winner==0 else "ПОРАЖЕНИЕ")
-			txt("НОКАУТ" if game.knockout else "РЕШЕНИЕ СУДЕЙ",x,cy-159,17,LIGHT)
-			txt(result,x,cy-114,43,GOLD)
+			txt("НОКАУТ" if game.knockout else "РЕШЕНИЕ СУДЕЙ",x,cy-159*vertical_scale,roundi(17*vertical_scale),LIGHT)
+			txt(result,x,cy-114*vertical_scale,roundi(43*vertical_scale),GOLD)
 			var a=game.pair[0]
 			var b=game.pair[1]
-			txt("Удары  %d : %d     Раунды  %d : %d"%[b.received,a.received,a.wins,b.wins],x,cy-69,18)
-		txt("СЛОЖНОСТЬ БОТА",x,cy-19,17,LIGHT)
+			txt("Удары  %d : %d     Раунды  %d : %d"%[b.received,a.received,a.wins,b.wins],x,cy-69*vertical_scale,roundi(18*vertical_scale))
+		txt("СЛОЖНОСТЬ БОТА",x,cy-87 if game.phase=="intro" else cy-19*vertical_scale,28 if game.phase=="intro" else roundi(17*vertical_scale),LIGHT)
+		var difficulty_step=166.0
+		var difficulty_button_w=156.0
+		var difficulty_size=26
+		if game.phase=="intro":
+			var group_w=minf(408.0 if compact else 462.0,w-40.0)
+			var gap=clampf(w*.014,6.0,12.0)
+			difficulty_button_w=(group_w-gap*2.0)/3.0
+			difficulty_step=difficulty_button_w+gap
+			difficulty_size=clampi(roundi(difficulty_button_w*.16),16,24)
+		else:
+			var group_w=minf(462.0,w-40.0)
+			var gap=clampf(w*.02,8.0,12.0)
+			difficulty_button_w=(group_w-gap*2.0)/3.0
+			difficulty_step=difficulty_button_w+gap
+			difficulty_size=clampi(roundi(difficulty_button_w*.15*vertical_scale),14,18)
 		for j in 3:
 			var chosen=app.level==j
-			btn("level"+str(j),LEVELS[j],x+(j-1)*131,cy+28,125,51,BLUE if chosen else Color("242d48"),MILK,18,chosen)
-		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",x,cy+115,380,78,GOLD,INK,29)
-	var labels=["Звук" if app.sound.on else "Без звука","Комментатор" if app.sound.commentary else "Без голоса","Экономия" if app.arena.low else "Графика HD","Полный экран"]
-	var count=3 if OS.has_feature("mobile") or OS.has_feature("web") else 4
+			btn("level"+str(j),LEVELS[j],x+(j-1)*difficulty_step,cy-20 if game.phase=="intro" else cy+28*vertical_scale,difficulty_button_w,62 if game.phase=="intro" else 51*vertical_scale,BLUE if chosen else Color("242d48"),MILK,difficulty_size,chosen)
+		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,420 if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
+	var labels=["ЗВУК ВКЛ" if app.sound.on else "ЗВУК ВЫКЛ","КОММЕНТ. ВКЛ" if app.sound.commentary else "КОММЕНТ. ВЫКЛ","ЭКОНОМИЯ" if app.arena.low else "ГРАФИКА HDR","ПОЛНЫЙ ЭКРАН"]
+	var actions=["sound","comment","quality","full"]
+	var count=3
+	var group_w=minf(590,area.size.x-24)
+	var gap=10.0
+	var tile_w=(group_w-gap*(count-1))/count
 	for j in count:
-		btn(["sound","comment","quality","full"][j],labels[j],x+(j-(count-1)*.5)*171,bottom-30,163,49,INK,MILK,17)
+		var selected=(j==0 and app.sound.on) or (j==1 and app.sound.commentary) or (j==2 and not app.arena.low)
+		btn(actions[j],labels[j],x+(j-(count-1)*.5)*(tile_w+gap),bottom-30,tile_w,55,Color("11182db8"),MILK,clampi(roundi(tile_w*.092),15,18),selected)

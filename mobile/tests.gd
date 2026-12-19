@@ -210,13 +210,25 @@ func _initialize():
 	check(game.wait==3.0 and game.phase=="pause","pause")
 	game.begin()
 	game.phase="fight"
-	game.pair[1].hp=1
+	game.pair[1].hp=0
 	game.pair[1].knockdowns=2
 	game.pair[0].pos.x=-.8
 	game.pair[1].pos.x=.8
-	game.tick([frame(Vector2.ZERO,2),frame()])
+	game.tick([frame(),frame()])
+	check(game.phase=="ko" and game.pair[1].hp<=0,"KO resolves normally")
 	for n in 600: game.tick(idle)
-	check(game.phase=="end" and game.winner==0 and game.pair[1].landed,"KO")
+	check(game.phase=="end" and game.winner==0 and game.pair[1].landed,"regular KO finish")
+	var counted=Bout.new()
+	counted.begin()
+	counted.phase="down"
+	counted.downed=1
+	counted.count_t=9.9
+	counted.counted=9
+	counted.pair[1].hp=0
+	counted.tick(idle)
+	check(counted.phase=="ko","bot countout ends in regular KO")
+	for n in 600: counted.tick(idle)
+	check(counted.phase=="end" and counted.winner==0,"normal finisher KO")
 	knockdown_tests()
 	print(total," checks, ",failures," failures")
 	quit(int(failures>0))

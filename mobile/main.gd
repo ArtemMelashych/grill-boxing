@@ -33,7 +33,13 @@ func _ready():
 	game.event.connect(arena.fx)
 	settings.load("user://boxing.cfg")
 	level=clampi(settings.get_value("game","level",1),0,2)
-	arena.quality(settings.get_value("game","low",false))
+	# Start the updated build in the preferred HD look once; retain the player's choice afterward.
+	var graphics_version=int(settings.get_value("game","graphics_version",0))
+	var low=bool(settings.get_value("game","low",false)) if graphics_version>=2 else false
+	settings.set_value("game","graphics_version",2)
+	settings.set_value("game","low",low)
+	settings.save("user://boxing.cfg")
+	arena.quality(low)
 	get_viewport().size_changed.connect(resized)
 	ready_to_play=true
 	publish_phase()
@@ -42,7 +48,7 @@ func _ready():
 
 # Menus and pause need no 60 fps: halving the frame rate there saves the most battery.
 func pace():
-	Engine.max_fps=30 if arena.low or game.phase in ["intro","end","pause"] else 60
+	Engine.max_fps=30 if game.phase in ["intro","end","pause"] else 60
 
 func resized():
 	pad.clear()
@@ -104,8 +110,8 @@ func action(key):
 		sound.fx("block",1.22)
 	if key=="quality" or key.begins_with("level"):
 		sound.fx("beep",1.0+level*.24)
-		settings.set_value("game","level",level)
 		settings.set_value("game","low",arena.low)
+		settings.set_value("game","level",level)
 		settings.save("user://boxing.cfg")
 		pace()
 	hud.queue_redraw()
@@ -130,7 +136,7 @@ func _input(e):
 		if hud.click(e.position): return
 	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
 		if hud.click(e.position): return
-	if game.phase in ["count","fight"]: pad.handle(e,game.phase=="fight")
+	if game.phase in ["count","fight","down"]: pad.handle(e,game.phase in ["fight","down"])
 
 func _physics_process(_dt):
 	if game.phase=="pause": return

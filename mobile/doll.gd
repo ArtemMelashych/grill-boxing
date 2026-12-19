@@ -191,6 +191,22 @@ func _init(pack,i,geo):
 		var tag="P%dK%d"%[i,k]
 		var body=pack.find_child(tag,true,false)
 		bodies.append(body)
+		# Apply the supplied zucchini atlas to the large squash shell, not its tiny accent meshes.
+		if k==2:
+			var shell:MeshInstance3D
+			var shell_volume=0.0
+			for candidate in body.find_children("*","MeshInstance3D",false,false):
+				if not candidate.mesh: continue
+				var bounds=candidate.get_aabb().size
+				var volume=bounds.x*bounds.y*bounds.z
+				if volume>shell_volume:
+					shell=candidate
+					shell_volume=volume
+			if shell:
+				var rind=ShaderMaterial.new()
+				rind.shader=preload("res://zucchini.gdshader")
+				rind.set_shader_parameter("skin",preload("res://zucchini-atlas.jpg"))
+				shell.material_override=rind
 		shorts.append(pack.find_child("Shorts"+tag,true,false))
 		var parts={}
 		for key in ["Face","nose","mouth","Beard" if k==1 else "Ribbon","e0","e1","brow0","brow1","socket0","socket1","cut0","cut1","bruise0","bruise1"]:
@@ -231,10 +247,8 @@ func shadow_casters():
 		parts+=shorts[k].find_children("*","GeometryInstance3D",true,false)
 	# Shawarma: the wrap casts a shadow; the filling and loose bits are too small to bother.
 	parts.append(bodies[3].find_child("BodyMesh",true,false))
-	for g in gloves:
-		parts.append(g)
-		parts+=g.find_children("*","GeometryInstance3D",true,false)
-	for part in parts+arms+legs:
+	# Keep the useful body shadow; skip tiny gloves and moving limb meshes.
+	for part in parts:
 		if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func select(data):
@@ -324,7 +338,7 @@ func draw(a,game,jaw):
 	var k=a.profile.model_index
 	var now=game.now
 	# A hooked fighter spins upright first, then goes down.
-	var fall=B.curve((a.down-(.32 if a.twist else 0.0))/(1.39 if a.over else .67))
+	var fall=B.curve((a.down-(.32 if a.twist else 0.0))/(1.39 if a.over else (.52 if a.face_down else .67)))
 	var yaw=a.twist*B.curve(a.down/.5)
 	# How far into the spin (0..1..0): arms fly out, feet lag behind the hips and cross.
 	var whirl=sin(PI*B.sat(a.down/.5)) if a.twist else 0.0
@@ -334,7 +348,7 @@ func draw(a,game,jaw):
 	var side=-d.orthogonal()
 	var base=a.pos
 	# Knockdown: down on one knee, bent over. Hanging: slumped back against the ropes.
-	var kn=B.curve(a.kneel)
+	var kn=B.curve(a.kneel)*(1.0-fall if a.face_down else 1.0)
 	var hg=B.curve(a.hang_w)
 	var drop=.25*kn+.17*hg
 	var rn=a.rope_n*hg
@@ -358,13 +372,26 @@ func draw(a,game,jaw):
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	body.position=B.xyz(base,lerpf(a.y-drop,.454,fall)+a.lift)
+	body.scale=Vector3.ONE
+	var clinch_blend=0.0
+	if a.clinch_t>=0.0:
+		var extend=B.curve(a.clinch_t/.1)
+		var recover=B.curve((a.clinch_t-.27)/.19)
+		clinch_blend=extend*(1.0-recover)
 	var lean=(a.bend+.62*kn)*(1-fall)
+	if a.clinch_role==1: lean-=.14*clinch_blend
+	elif a.clinch_role==-1: lean+=.2*clinch_blend
 	var slip=a.slip*(1-fall)
 	body.basis=Basis.from_euler(Vector3(d.y*lean*.84+slip.y+rn.y*.34,angle,-d.x*lean*.84-slip.x-rn.x*.34),EULER_ORDER_ZXY)
 	if fall:
-		var final=Basis(B.xyz(fd.orthogonal(),0).normalized(),1.55)*Basis(Vector3.UP,atan2(-fd.x,-fd.y)+a.spin*.32)
+		# Normal knockouts land on the back; a failed countout turns chest-down,
+		# with the head rolled slightly to one side to clear the face from the canvas.
+		var final_angle=-1.52 if a.face_down else 1.55
+		var head_roll=.28 if a.face_down else 0.0
+		var final=Basis(B.xyz(fd.orthogonal(),0).normalized(),final_angle)*Basis(Vector3.UP,atan2(-fd.x,-fd.y)+a.spin*.32+head_roll)
 		body.basis=body.basis.slerp(final,fall)*Basis(Vector3.UP,(1.44 if a.over else .76)*a.spin*sin(fall*PI))
 	shorts[k].position=B.xyz(base,a.y-.81-.31*fall+a.lift-drop)
+	shorts[k].scale=Vector3.ONE
 	shorts[k].basis=Basis.from_euler(Vector3(fd.y*fall*.46,hip_yaw,-fd.x*fall*.46),EULER_ORDER_ZXY)
 	var since=now-a.hurt
 	var fatigue=B.sat(1-a.energy/70)+.45*(1-a.hp/100)
@@ -373,6 +400,8 @@ func draw(a,game,jaw):
 	var grunt=pain*(.72+.28*sin(since*34))
 	var breath=.5+.5*sin(now*(5+fatigue*2))
 	var blink=B.curve((cos(now*2.33+id*2)-.982)/.018)
+	# Visible bruising takes repeated damage and meaningful loss of health to build up.
+	var injury=B.sat((1.0-a.hp/100.0-.18)/.52)
 	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
 	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
 	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
@@ -389,7 +418,7 @@ func draw(a,game,jaw):
 	for j in 2:
 		var s=2*j-1
 		var trauma=a.damage[j]+a.damage[1-j]*.31
-		var swell=B.sat((trauma-.88)/5.2)
+		var swell=B.sat((trauma-1.65)/5.8)*injury
 		var eye=f["e"+str(j)]
 		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(look.x,look.y,0)*f["eye_w"+str(j)]*.5
 		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg,.065,1)
@@ -406,14 +435,19 @@ func draw(a,game,jaw):
 		puff.scale=Vector3(.32+.07*grow,.3+.06*grow,.09+.08*grow)
 		puff.set_instance_shader_parameter("swell",swell)
 		# Blood rises in the white of the eye that took the hits, slowly, filling it only after a beating.
-		f["sclera"+str(j)].set_instance_shader_parameter("redness",B.sat((trauma-.4)/8.0))
-		f["bruise"+str(j)].visible=trauma>.83
-		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*B.sat(trauma/5))
-		f["cut"+str(j)].visible=a.received>=5+j*2
+		f["sclera"+str(j)].set_instance_shader_parameter("redness",B.sat((trauma-1.2)/8.0)*injury)
+		var bruise=B.sat((trauma-1.5)/6.0)*injury
+		f["bruise"+str(j)].visible=bruise>.18
+		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*bruise)
+		f["cut"+str(j)].visible=a.received>=7+j*2 and injury>.2
 		var foot=a.feet[j]
+		var impact_age=maxf(0,a.down-a.land_time) if a.land_time>=0 else 10.0
+		var rebound=maxf(0,sin(impact_age*18.0)*exp(-impact_age*5.0))*.095
 		if a.down:
-			foot=foot.lerp(B.xyz(base-fd*.51+fd.orthogonal()*s*.26,.13+.38*sin(PI*fall)+s*.1*sin(TAU*fall)),B.curve(a.down/.32))
+			var leg_spread=.48 if a.face_down else .26
+			foot=foot.lerp(B.xyz(base-fd*.51+fd.orthogonal()*s*leg_spread,.13+.38*sin(PI*fall)+s*.1*sin(TAU*fall)),B.curve(a.down/.32))
 			foot.y+=a.lift
+			foot.y+=rebound*(1.0 if j else .78)
 		if a.twist:
 			# Feet turn only half as far as the hips and swap sides mid-spin: the legs tangle.
 			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
@@ -433,7 +467,8 @@ func draw(a,game,jaw):
 		var shoulder=B.xyz(base+side*s*.418*cos(turn)+d*(a.bend*.48+turn*s*.418+.3*kn)+Vector2(sin(slip.x),sin(slip.y))*.56+rn*.3,a.y+.56+(.19*a.ext if active else 0.0)+up*.16-drop*1.1)
 		shoulder=shoulder.lerp(B.xyz(base+fd*fall*.59+fd.orthogonal()*s*fall*.278,.54),fall)
 		shoulder.y+=a.lift
-		var end=base+fd*fall*(.32 if j else 1.04)+fd.orthogonal()*s*fall*.66
+		var arm_spread=.82 if a.face_down else .66
+		var end=base+fd*fall*(.32 if j else 1.04)+fd.orthogonal()*s*fall*arm_spread
 		var glove=a.fists[j].lerp(B.xyz(end.clamp(Vector2(-4.37,-2.32),Vector2(4.37,2.32)),.231),fall)
 		if a.over:
 			var arc=sin(PI*fall)
@@ -442,6 +477,17 @@ func draw(a,game,jaw):
 		if kn:
 			# One glove propped on the front knee, the other down on the canvas.
 			glove=glove.lerp(B.xyz(base+d*.52+side*.05,.66) if j else B.xyz(base+d*.22+side*s*.52,.2),kn)
+		if clinch_blend>0.0:
+			if a.clinch_role==1:
+				var push_hand=B.xyz(base+d*.59+d.orthogonal()*s*.24,1.08)
+				glove=glove.lerp(push_hand,clinch_blend)
+			else:
+				var recoil_hand=B.xyz(base-d*.12+d.orthogonal()*s*.36,1.35)
+				glove=glove.lerp(recoil_hand,clinch_blend)
+		if j==0 and a.break_pose>0.0:
+			# Bring each lead glove forward for a quick, centered glove touch.
+			shoulder=shoulder.lerp(B.xyz(base+d*.18+d.orthogonal()*.12,1.03),a.break_pose*.72)
+			glove=glove.lerp(B.xyz(base+d*.47+d.orthogonal()*.12,1.12),a.break_pose)
 		if a.twist:
 			# Arms go round with the body and swing out like a spinning top.
 			glove=glove.lerp(shoulder+B.xyz(side*s*.62,-.12),whirl*.8)

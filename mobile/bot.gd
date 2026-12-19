@@ -111,7 +111,7 @@ func sample(game):
 		movement=Vector2.ZERO
 		if me.stun or me.broken:
 			movement=-axis*.4
-		elif me.energy<13 or (me.energy<24 and cooldown>0):
+		elif me.energy<Boxer.COST[1]+3 or (me.energy<Boxer.COST[2]+4 and cooldown>0):
 			movement=across if edge else -axis
 			blocking=threat and me.energy>8
 			combo=0
@@ -120,14 +120,14 @@ func sample(game):
 			if level and rng.randf()<.58: movement=across if edge else -axis
 		elif dist>2.04 or me.dir.dot(axis)<.72:
 			movement=axis+across*(.16*level if dist>2.7 else .03)
-		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=22 and rng.randf()<.84:
+		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=Boxer.COST[1]+4 and rng.randf()<.84:
 			movement=across+axis*.38
 		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level]:
 			var close=dist<1.73
 			var flank=foe.dir.dot(-axis)<.82
 			var roll=rng.randf()
-			if close and me.energy>=25 and roll<.33 and not flank: hand=2
-			elif me.energy>=22 and (flank or roll<.63): hand=1
+			if close and me.energy>=Boxer.COST[2]+4 and roll<.33 and not flank: hand=2
+			elif me.energy>=Boxer.COST[1]+4 and (flank or roll<.63): hand=1
 			else: hand=0
 			cooldown=[1.44,.81,.52][level]*rng.randf_range(.88,1.32)
 			combo+=1

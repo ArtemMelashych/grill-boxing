@@ -8,6 +8,11 @@ class_name BoxerProfile
 @export var reach := 1.0
 @export var power := 1.0
 @export var mobility := 1.0
+@export_range(0.7, 1.3, 0.01) var speed := 1.0
+@export_range(0.7, 1.3, 0.01) var stamina := 1.0
+@export var torso_height := 1.02
+@export var torso_radius := .40
+@export var stature := 1.0
 @export var head_height := 1.97
 @export var head_radius := .397
 @export var glove_radius := .25
@@ -27,8 +32,15 @@ static func original(index):
 	p.model_index = index
 	p.voice = ["sausage","pickle","squash","shawarma"][index]
 	p.voice_pitch = [1.64,1.84,1.49,1.3][index]
-	# Shawarma: a heavy-handed champ, a little slower on his feet.
-	if index==3:
-		p.power=1.08
-		p.mobility=.95
+	var speeds=[1.05,1.16,.94,.88]
+	var strengths=[.96,.89,.92,1.22]
+	var stamina_values=[1.03,.96,1.12,.91]
+	p.speed=speeds[index]
+	p.mobility=p.speed
+	p.power=strengths[index]
+	p.stamina=stamina_values[index]
+	p.head_radius=[.397,.33,.36,.38][index]
+	p.torso_radius=[.40,.33,.42,.46][index]
+	p.torso_height=[1.02,1.06,1.04,1.12][index]
+	p.stature=[1.0,.97,1.02,1.07][index]
 	return p

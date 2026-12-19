@@ -8,7 +8,7 @@ const START = [.064,.162,.176]
 const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
 const REACH = [1.51,1.389,1.115]
-const COST = [12,22,25]
+const COST = [8,13,16]
 # Base damage of a clean jab, hook and uppercut: a fight takes a dozen or more clean shots.
 const POWER = [4.3,7.4,8.6]
 const DAZE = .95
@@ -78,6 +78,7 @@ var next := 0
 var step_t := 0.0
 var origin:Vector2
 var head:Vector3
+var torso:Vector3
 var fists := [Vector3.ZERO,Vector3.ZERO]
 var y := .81
 var bend := 0.0
@@ -91,9 +92,11 @@ var landed := false
 var cleared := false
 var fall_dir := Vector2.ZERO
 var launch_dir := Vector2.ZERO
+var land_time := -1.0
 var spin := 1
 # Knockout by a hook: one full turn on the spot before going down (radians, signed).
 var twist := 0.0
+var face_down := false
 var hang := 0.0
 var hang_w := 0.0
 var hang_cool := 0.0
@@ -105,6 +108,9 @@ var knockdowns := 0
 var chain := []
 var combo_name := ""
 var combo_bonus := 1.0
+var clinch_t := -1.0
+var clinch_role := 0
+var break_pose := 0.0
 
 static func sat(x):
 	return clampf(x,0,1)
@@ -127,10 +133,16 @@ func _init(index,data,old=null):
 		damage=old.damage.duplicate()
 		received=old.received
 		wins=old.wins
+	energy=100.0
 	pose(0,1.97)
 
 func advance(b,input,now,emit):
 	var move:Vector2=input.move
+	if clinch_t>=0.0:
+		clinch_t+=DT
+		if clinch_t>.48:
+			clinch_t=-1.0
+			clinch_role=0
 	if input.hand>=0:
 		queued=input.hand
 		until=now+.18
@@ -149,7 +161,8 @@ func advance(b,input,now,emit):
 	regen=maxf(0,regen-DT)
 	hit=maxf(0,hit-DT)
 	if attack>=0:
-		t+=DT
+		# Tired punches take longer to extend and recover.
+		t+=DT*(.58+.42*sat(fatigue/50.0))
 		if t>=END[attack]:
 			attack=-1
 			t=0
@@ -180,11 +193,12 @@ func advance(b,input,now,emit):
 			fatigue=energy
 			arc=maxf(.92,minf(REACH[attack]*profile.reach,gap-.31))
 			energy-=COST[attack]
-			regen=.44
+			regen=.16
 			emit.call("swing",self,false)
 		queued=-1
-	if not regen and attack<0: energy=minf(100,energy+DT*(12 if blocking else 20))
-	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*(.73+.27*sat(energy/28))*profile.mobility
+	if not regen and attack<0: energy=minf(100,energy+DT*(16 if blocking else 25)*profile.stamina)
+	var stamina_drive=.42+.58*sat(energy/65.0)
+	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
 	vel=vel.move_toward(move.limit_length()*(0.0 if stun else speed),(15 if move else 19)*DT*(.31 if stun else 1.0)*planted)
 	if attack>=0 and t>=START[attack] and t<START[attack]+DT and gap>1.45:
@@ -242,20 +256,21 @@ func pose(now,target_height):
 	keep_inside_ropes()
 	var shift=Vector2(sin(slip.x),sin(slip.y))
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
-	head=xyz(pos+dir*bend+shift*1.16,profile.head_height+flex-.41*bend*bend-sink)
+	head=xyz(pos+dir*bend+shift*1.16,profile.head_height*profile.stature+flex-.41*bend*bend-sink)
+	torso=xyz(pos+dir*bend*.52+shift*.55,profile.torso_height*profile.stature-.75*sink)
 	for i in 2:
 		var s=2*i-1
 		var punching=attack>=0 and mini(1,h)==i
 		var front=.555-.14*s*(1-guard)+.025*guard-dodge*.81-(wind*.149 if punching else 0.0)-lean*.69
 		var side=s*(.418-.224*guard)+.038*sin(now*4+id)
-		var height=1.54-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
+		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
 		if punching:
 			var target=target_height+.045
 			match h:
 				0:
 					front=lerpf(.695,REACH[0]*profile.reach,ext)
 					side=lerpf(-.418,0,ext)
-					height=lerpf(1.661+profile.head_height-1.97,target,ext)
+					height=lerpf(1.661*profile.stature+profile.head_height-1.97,target,ext)
 				1:
 					var sweep=sin(PI*ext)*(1-curve((u-(contact if contact>=0 else land))/.135))
 					front=lerpf(front,arc,ext)+.235*sweep
@@ -300,15 +315,25 @@ func check_contact(b):
 	var around=attack==1 and alignment<.82
 	var block=b.guard>.67 and not b.broken and not around and alignment>.32 and minf(p.distance_to(b.fists[0]),p.distance_to(b.fists[1]))<profile.glove_radius+b.profile.glove_radius-.01
 	if attack==2 and p.y<b.head.y-.41: return {}
-	if not block and p.distance_to(b.head)>profile.glove_radius+b.profile.head_radius: return {}
+	var head_dist=p.distance_to(b.head)
+	var torso_dist=p.distance_to(b.torso)
+	var head_hit=head_dist<=profile.glove_radius+b.profile.head_radius
+	var torso_hit=torso_dist<=profile.glove_radius+b.profile.torso_radius
+	if not block and not head_hit and not torso_hit: return {}
+	if not block and torso_hit and (not head_hit or torso_dist<head_dist):
+		var body_scale=clampf(1.0-absf(p.y-b.torso.y)/maxf(.1,profile.glove_radius+b.profile.torso_radius),.45,1.0)
+		contact=t
+		return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="body",zone_scale=body_scale}
 	contact=t
-	return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0}
+	var head_scale=clampf(1.0-head_dist/maxf(.1,profile.glove_radius+b.profile.head_radius),.45,1.0)
+	return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="head",zone_scale=head_scale}
 
 func resolve(b,c,now,emit):
 	var h=c.hand
 	var hard=h!=0
 	var parry=c.block and b.held<.21
-	var impulse=(.88 if c.block else [2.17,3.5,2.45][h])*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
+	var stamina_impact=.38+.62*sat(fatigue/65.0)
+	var impulse=(.88 if c.block else [2.17,3.5,2.45][h]*stamina_impact)*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
 	var power=POWER[h]*profile.power
 	if c.block:
 		if not parry and b.hp>1:
@@ -336,13 +361,21 @@ func resolve(b,c,now,emit):
 		combo_bonus=(1+.06*mini(combo-1,5))*(1.1 if combo_name else 1.0)
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
-		power*=randf_range(.75,1.25)
+		power*=c.zone_scale*randf_range(.92,1.08)
+		power*=(.30+.70*sat(fatigue/65.0))
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
-		b.hp=maxf(0,b.hp-power) if hard else maxf(b.hp-power,minf(b.hp,1.0))
+		if hard and fatigue>=50.0:
+			b.hp=maxf(0,b.hp-power)
+		else:
+			b.hp=maxf(b.hp-power,1.0)
 		b.pain=now
 		b.chain=[]
 		b.combo=0
-		if not b.hp:
+		var direct_ko = hard and c.zone=="head" and h>=1 and fatigue>=95.0 and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and randf()<.24
+		if direct_ko:
+			b.hp=0.0
+			b.launch(dir,power,h)
+		elif not b.hp:
 			# Two knockdowns already: the third one stays down.
 			if b.knockdowns>=2: b.launch(dir,power,h)
 			else: b.knock_down(dir)
@@ -353,6 +386,10 @@ func resolve(b,c,now,emit):
 		b.hurt=now
 		b.strike=h
 		b.flank=c.flank
+		if c.zone=="body":
+			# Body shots wear down the opponent's gas tank even when their raw damage is modest.
+			b.energy=maxf(0,b.energy-7.0*c.zone_scale)
+			b.regen=maxf(b.regen,.58)
 		b.tilt_v=[-2.65,5.8,.7][h]
 		if b.hp>0 and not b.hang and not b.hang_cool and b.against_rope(dir):
 			b.hang=HANG
@@ -379,6 +416,7 @@ func against_rope(push):
 
 func knock_down(push):
 	floored=true
+	face_down=false
 	knockdowns+=1
 	kneel=0.0
 	fall_dir=push
@@ -387,6 +425,9 @@ func knock_down(push):
 	guard=0
 	hang=0
 	daze=0
+	vertical=0.0
+	down=0.0
+	landed=false
 
 # Back on his feet after a knockdown.
 func get_up():
@@ -406,6 +447,7 @@ func lean_recoil(b,impulse,h,block):
 func launch(axis,power,h):
 	launch_dir=(axis-axis.orthogonal()*clampf(axis.cross(vel)*.065,-.19,.19)).normalized()
 	fall_dir=launch_dir
+	face_down=false
 	over=false
 	spin=1 if h else -1
 	twist=0.0
@@ -420,6 +462,28 @@ func launch(axis,power,h):
 		_:
 			vel=launch_dir*2.0
 			vertical=4.3
+	# Preserve a little of the receiving fighter's momentum; this keeps falls
+	# responsive to the actual hit instead of playing one fixed animation.
+	vel+=launch_dir*clampf(power*.035,.12,.48)
+	lean_v+=clampf(power*.22,1.0,2.4)
+
+func countout_fall():
+	# Losing balance after the count: knees release, then chest and limbs follow
+	# the remaining shove into a low, face-down canvas impact.
+	floored=false
+	# Keep the counted-out fighter's kneeling support pose as the chest starts to tip.
+	kneel=1.0
+	face_down=true
+	over=false
+	landed=false
+	cleared=false
+	down=0.0
+	lift=0.0
+	vertical=.52
+	vel=fall_dir.normalized()*.58
+	spin=1
+	twist=0.0
+	land_time=-1.0
 
 func fly(emit):
 	down+=DT
@@ -434,7 +498,9 @@ func fly(emit):
 			cleared=true
 			emit.call("clear",self,true)
 		if lift<=-.66:
-			if not landed: emit.call("land",self,true)
+			if not landed:
+				emit.call("land",self,true)
+				land_time=down
 			landed=true
 			lift=-.66
 			vertical=-vertical*.24 if vertical<-.9 else 0.0
@@ -442,7 +508,9 @@ func fly(emit):
 	vertical-=11.4*DT
 	lift+=vertical*DT
 	if lift<0:
-		if vertical< -2: emit.call("land",self,false)
+		if not landed:
+			if vertical< -2: emit.call("land",self,false)
+			land_time=down
 		landed=true
 		lift=0
 		vertical=-.22*vertical if vertical< -1 else 0.0
