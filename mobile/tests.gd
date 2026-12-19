@@ -101,16 +101,23 @@ func more_tests():
 	check(punished[2]>=28 and punished[2]>punished[0]+12,"whiff punish")
 	var pad=preload("res://controls.gd").new()
 	pad.layout(Rect2(0,0,1280,720))
-	pad.touch(1,pad.stick+Vector2.RIGHT*65,true,true)
-	pad.touch(2,pad.centers[3],true,true)
+	pad.touch(1,pad.stick+Vector2.RIGHT*pad.radius,true,true)   # a full push of the stick
+	# Layout: 0 jab, 1 right hook (thrown on release, held to charge), 2 guard, 3 uppercut.
+	pad.touch(2,pad.centers[2],true,true)
 	var cmd=pad.sample()
 	check(cmd.block and cmd.move.x>.99,"simultaneous movement and guard")
 	pad.touch(2,Vector2.ZERO,false,true)
-	for j in 3:
-		pad.touch(5,pad.centers[j],true,true)
+	for pair in [[0,0],[3,2]]:
+		pad.touch(5,pad.centers[pair[0]],true,true)
 		cmd=pad.sample()
-		check(cmd.hand==j and cmd.move.x>.99 and not cmd.block and pad.sample().hand==-1,"multitouch attack")
-		pad.touch(5,pad.centers[j],false,true)
+		check(cmd.hand==pair[1] and cmd.move.x>.99 and not cmd.block and pad.sample().hand==-1,"multitouch attack")
+		pad.touch(5,pad.centers[pair[0]],false,true)
+	pad.touch(5,pad.centers[1],true,true)
+	cmd=pad.sample()
+	check(cmd.hold_right and cmd.hand==-1 and cmd.move.x>.99,"hook button holds")
+	pad.touch(5,pad.centers[1],false,true)
+	cmd=pad.sample()
+	check(cmd.hand==1 and cmd.release_right,"hook thrown on release")
 	pad.clear()
 	check(not pad.sample().move,"release")
 	var frames=preload("res://commands.gd").new()
@@ -145,7 +152,8 @@ func knockdown_tests():
 	check(j.phase=="fight" and j.pair[1].received==1 and j.pair[1].hp>0,"jab cannot knock down")
 	# The bot always gets up from its first knockdown, with some health back.
 	var g=floor_fighter(1)
-	check(g.phase=="down" and g.downed==1 and g.pair[1].kneel>.3,"knockdown starts")
+	# A hook to the head with nothing left puts him down: on one knee or flat on his back.
+	check(g.phase=="down" and g.downed==1 and (g.pair[1].kneel>.3 or g.pair[1].knockdown_fall),"knockdown starts")
 	for n in 1500:
 		g.tick(idle)
 		if g.phase=="fight": break
@@ -202,7 +210,10 @@ func _initialize():
 	var game=Bout.new()
 	var idle=[frame(),frame()]
 	game.begin()
-	for n in 24000: game.tick(idle)
+	# Three 60 s rounds plus the walk-offs between them.
+	for n in 40000:
+		game.tick(idle)
+		if game.phase=="end": break
 	check(game.phase=="end" and game.round_no==3 and game.winner==-1,"draw")
 	game.begin()
 	game.pause()

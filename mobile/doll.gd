@@ -428,7 +428,7 @@ func draw(a,game,jaw):
 	var rn=a.rope_n*hg
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
-	stars.visible=fall>.5 or a.broken>0 or kn>.6
+	stars.visible=fall>.5 or a.broken>0 or kn>.6 or a.lost>0
 	stars.position=B.xyz(base+fd*fall*1.57,(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
 	if custom:
@@ -447,6 +447,8 @@ func draw(a,game,jaw):
 	turn=turn*(1-a.windup)-coil
 	if hook and a.charged_attack: turn=.84*a.shoulder_drive-coil
 	shake+=a.rock_turn*(1-maxf(kn,fall))
+	# Lost after a super hook: sharp head shakes, as if trying to clear it.
+	if a.lost>0: shake+=[sin(now*25)*.3,sin(now*9)*.16,0.0][a.lost_kind]*B.sat(a.lost/.25)
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	hip_yaw+=.34*(a.hip_drive-a.shoulder_drive)+.075*a.windup
@@ -515,6 +517,7 @@ func draw(a,game,jaw):
 		f.Ribbon.rotation.y=.24*sin(now*6)+.22*a.vel.dot(d.orthogonal())
 	# The face is printed on the body: it never slides about. Only the pupils look around.
 	var look=Vector2(clampf(.09*d.x-.16*turn+shake*.6+.05*sin(now*.9+id*3),-.3,.3),clampf(-.4*kn-.38*bow+.08*sin(now*.7+id),-.4,.3))
+	if a.lost>0: look=look.lerp(Vector2(cos(now*11),sin(now*11))*.32,B.sat(a.lost*4))   # eyes rolling round
 	if a.strike==2: body.rotate_object_local(Vector3.RIGHT,-.235*pain*(1-fall))
 	for j in 2:
 		var s=2*j-1

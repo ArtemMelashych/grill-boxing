@@ -112,10 +112,30 @@ func finish(i,ko):
 
 func notify(kind,b,strong):
 	match kind:
+		"swing":
+			# Letting the super hook go jolts the camera, hit or miss.
+			if b.charged_attack:
+				shake=.18
+				shake_peak=.18
+				shake_time=.6
+		"charged":
+			if b.id==0:
+				pop="ГОТОВ!"
+				pop_until=now+.6
+		"charge_lost":
+			if b.id==0:
+				pop="ЗАМАХ СБИТ!"
+				pop_until=now+.9
 		"rope": cheer=.67
 		"block":
 			shake=.026
 			freeze=.029
+			if pair[1-b.id].charged_attack:
+				# A super hook on the gloves still shakes the arena: a touch lighter than a clean hit.
+				shake=.32
+				shake_peak=.32
+				shake_time=1.0
+				freeze=.08
 			status="ЗАЩИТА ПРОБИТА" if b.broken else ("ТОЧНЫЙ БЛОК" if strong else "БЛОК")
 			notice=.46
 			last_action=now
@@ -123,10 +143,14 @@ func notify(kind,b,strong):
 			var a=pair[1-b.id]
 			var impact=clampf(b.impact/1.5,0.0,1.0)
 			if a.charged_attack:
-				shake=.25
-				shake_peak=.25
+				# A hard jolt that dies away fast, not a long wobble.
+				shake=.4
+				shake_peak=.4
 				shake_time=1.0
-				freeze=.024
+				# A heavy hit-stop sells the weight of the blow.
+				freeze=.11
+				pop="СУПЕРУДАР!"
+				pop_until=now+.9
 			else:
 				shake=maxf(shake,.035+impact*(.09 if strong else .045))
 				freeze=.008+impact*(.016 if strong else .006)
@@ -390,8 +414,8 @@ func tick(inputs):
 	tick_id+=1
 	now+=DT
 	if shake_time>0.0:
-		shake_time=maxf(0.0,shake_time-DT)
-		shake=shake_peak*shake_time
+		shake_time=maxf(0.0,shake_time-DT/.42)
+		shake=shake_peak*shake_time*shake_time
 	else:
 		shake*=.895
 	cheer=maxf(0,cheer-DT*.56)
@@ -400,7 +424,7 @@ func tick(inputs):
 			if pair[i].rock_left>0: continue
 			if inputs[i].get("release_right",false) and pair[i].charging_right:
 				pair[i].release_charge(now)
-			elif inputs[i].hand>=0:
+			elif inputs[i].hand>=0 and not (inputs[i].get("release_right",false) and pair[i].charge_broken):
 				pair[i].queued=inputs[i].hand
 				pair[i].queued_charge=false
 				pair[i].until=now+.18

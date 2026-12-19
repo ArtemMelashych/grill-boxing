@@ -242,7 +242,7 @@ func update(game,dt,sound):
 	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52)),f)
 	pitch=lerpf(pitch,.27+.44*align+.044*depth+.18*ko,1-exp(-dt*7))
 	boom=lerpf(boom,distance*(1-.053*align)+1.28*ko+.49+(1.85+maxf(0,down.lift)*.7+depth*.44 if down.over else 0.0),f)
-	camera.position=focus+Vector3(sin(now*147)*game.shake,boom*sin(pitch)+cos(now*132)*game.shake,boom*cos(pitch))
+	camera.position=focus+Vector3(sin(now*211)*game.shake,boom*sin(pitch)+cos(now*187)*game.shake,boom*cos(pitch))
 	camera.look_at(focus)
 	outside.visible=down.over
 	var screen=Vector2.ZERO

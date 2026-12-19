@@ -181,6 +181,11 @@ var charge_start_energy := 0.0
 var charge_w := 0.0
 var queued_charge := false
 var charged_attack := false
+var lost := 0.0   # seconds of disorientation after eating a clean super hook
+var lost_kind := 0   # 0 wobbling about, 1 legs gone (sagging, backing off), 2 drunken spin
+var tremor := 0.0   # seconds of shaking left after taking a super hook on the gloves
+var charge_broken := false   # knocked out of the wind-up: the release that follows does nothing
+var swing_through := 0.0   # a missed super hook carrying on past the target
 var impact := 0.0
 var last_contact := Vector3.ZERO
 
@@ -269,11 +274,24 @@ func advance(b,input,now,emit):
 	if input.get("release_right",false) and charging_right:
 		release_charge(now)
 		released_charge=true
+	if input.get("release_right",false) and charge_broken:
+		# Letting go of a broken wind-up throws nothing (no limp hook).
+		charge_broken=false
+		input.hand=-1
 	if input.hand>=0 and not released_charge:
 		queued=input.hand
 		queued_charge=false
 		until=now+.18
+	if lost>0:
+		# Disoriented: no punches, no guard, legs wander off where they like.
+		lost=maxf(0,lost-DT)
+		var wander=Vector2.from_angle(now*2.3+id*1.7+sin(now*5.1)*1.4)*.45
+		if lost_kind==1: wander=-dir*.3+dir.orthogonal()*sin(now*6)*.35
+		elif lost_kind==2: wander=dir.orthogonal()*.5*signf(sin(id+1.0))+dir*sin(now*4)*.2
+		input={move=wander,hand=-1,block=false}
+		queued=-1
 	stun=maxf(0,stun-DT)
+	tremor=maxf(0,tremor-DT)
 	daze=maxf(0,daze-DT)
 	var backing=daze>DAZE-DAZE_BACK
 	if backing: move=-dir*.48
@@ -291,9 +309,17 @@ func advance(b,input,now,emit):
 		# Tired punches take longer to extend and recover.
 		var rate=1.0
 		if charged_attack and contact<0 and t<LAND[1]:
-			rate=1.16+1.62*sat((t-START[1])/(LAND[1]-START[1]))
+			# Released from the full load: explosive from the very first frame.
+			rate=4.2+2.8*sat((t-START[1])/(LAND[1]-START[1]))
+		elif charged_attack:
+			rate=1.6   # snaps back to guard quickly too
+		elif attack==1 and contact<0 and t<LAND[1]:
+			# A fresh fighter whips the right hand in; it slows as health and stamina run down.
+			var fresh=.6*sat(energy/100.0)+.4*sat(hp/100.0)
+			rate=lerpf(1.0,1.75,fresh)
 		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*rate
 		if charged_attack and previous_t<LAND[1]: t=minf(t,LAND[1])
+		if charged_attack and contact<0 and previous_t<LAND[1] and t>=LAND[1]: vel+=dir*1.4   # overcommitted
 		if t>=END[attack]:
 			attack=-1
 			t=0
@@ -313,13 +339,15 @@ func advance(b,input,now,emit):
 	held_right_last_tick=wants_charge
 	if began_hold and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>CHARGE_MIN:
 		charging_right=true
+		charge_broken=false
 		charge_time=0.0
 		charge_start_energy=energy
 		charge_w=0.0
 	if charging_right:
 		if wants_charge and not blocking and not stun and not hanging and queued<0:
+			if charge_time<1.0 and charge_time+DT>=1.0: emit.call("charged",self,true)
 			charge_time=minf(4.5,charge_time+DT)
-			charge_w=.8*curve((charge_time-.11)/.55)+.2*curve((charge_time-.66)/2.34)
+			charge_w=.8*curve((charge_time-.11)/.55)+.2*curve((charge_time-.66)/.34)
 			regen=.18
 		else:
 			charging_right=false
@@ -333,7 +361,11 @@ func advance(b,input,now,emit):
 		var steering=queued>=0 or attack>=0 or gait>.45
 		var rate=10.0 if steering else (1.1 if stun else (1.55 if blocking else 3.1))
 		var follow=23.0 if steering else (1.43 if blocking else 2.55)
-		dir=dir.rotated(clampf(dir.angle_to(b.pos-pos)*(1-exp(-DT*follow)),-rate*DT,rate*DT)).normalized()
+		if lost>0:
+			# Facing anywhere but the opponent: a drift, a sway, or a full drunken turn.
+			var spin=[1.9+1.4*sin(now*3.3),1.6*sin(now*5.0),5.6][lost_kind]
+			dir=dir.rotated(spin*DT*signf(sin(id+1.0))).normalized()
+		else: dir=dir.rotated(clampf(dir.angle_to(b.pos-pos)*(1-exp(-DT*follow)),-rate*DT,rate*DT)).normalized()
 	# Combination: once a punch has connected, the next one (another hand, or a second jab)
 	# starts straight from the landing instead of waiting out the recovery.
 	if queued>=0 and attack>=0 and contact>=0 and t>=LAND[attack]+.045 and (queued!=attack or attack==0) and energy>=COST[queued]:
@@ -355,6 +387,8 @@ func advance(b,input,now,emit):
 			arc=maxf(.92,minf(REACH[attack]*profile.reach,gap-.31))
 			energy-=energy_cost
 			regen=.16
+			if charged_attack:
+				vel+=dir*2.6   # pushes off the back foot and drives in
 			emit.call("swing",self,false)
 		elif queued_charge:
 			charge_w=0.0
@@ -390,8 +424,8 @@ func advance(b,input,now,emit):
 
 func release_charge(now):
 	queued=1
-	queued_charge=charge_time+0.00001>=3.0 and charge_start_energy>CHARGE_MIN and energy>CHARGE_MIN
-	until=now+.24
+	queued_charge=charge_time+0.00001>=1.0 and charge_start_energy>CHARGE_MIN and energy>CHARGE_MIN
+	until=now+(.5 if queued_charge else .24)   # outlasts a stun, so the blow is never lost
 	charging_right=false
 	charge_time=0.0
 	return queued_charge
@@ -460,13 +494,20 @@ func pose(now,target_height):
 		var stop=contact if contact>=0 else land
 		progress=sat((minf(u,stop)-start)/(land-start))
 		follow=1-curve((u-stop-.023)/.26)
-		hip_drive=curve((u-start)/.108)*follow
-		shoulder_drive=curve((u-start-.014)/.146)*follow
-		ext=progress*progress*follow
+		# Hips fire first, the shoulder right behind, and the fist whips through last.
+		hip_drive=drive_curve((u-start)/.05)*follow
+		shoulder_drive=drive_curve((u-start-.008)/.075)*follow
+		# Missed: momentum carries the arm on across and twists the body past square.
+		if contact<0 and u>land:
+			swing_through=curve((u-land)/.05)*(1-curve((u-land-.1)/.22))
+			shoulder_drive+=.4*swing_through
+		else: swing_through=0.0
+		ext=pow(progress,1.35)*follow
 		wind=0
 	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
+	if loaded: bend+=.06*hip_drive   # a little weight forward; the arm does the work
 	y=.81+flex
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
@@ -494,10 +535,10 @@ func pose(now,target_height):
 		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
 		if loaded and i==1:
 			# The glove trails the shoulder, then cuts across the target at full speed.
-			var travel=progress*progress
+			var travel=pow(progress,1.35)
 			var arc_out=4*progress*(1-progress)
-			front=lerpf(front,lerpf(-.78,arc,travel)+.17*arc_out,follow)
-			side=lerpf(side,lerpf(.69,.055,travel)+.31*arc_out,follow)
+			front=lerpf(front,lerpf(-.78,arc,travel)+.17*arc_out-.25*swing_through,follow)
+			side=lerpf(side,lerpf(.69,.055,travel)+.31*arc_out-.6*swing_through,follow)
 			height=lerpf(height,lerpf(1.56,target_height+.045,progress)+.115*arc_out,follow)
 		elif punching:
 			var target=target_height+.045
@@ -523,12 +564,30 @@ func pose(now,target_height):
 		if i==1 and windup>0 and not loaded:
 			front=lerpf(front,-.78,windup)
 			side=lerpf(side,.69,windup)
-			height=lerpf(height,1.56+.014*sin(now*23)*float(charge_time>=3),windup)
+			height=lerpf(height,1.56+.014*sin(now*23)*float(charge_time>=1),windup)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
 	if windup>0 or loaded:
 		var margin=ROPE-Vector2.ONE*(profile.glove_radius+.025)
 		fists[1].x=clampf(fists[1].x,-margin.x,margin.x)
 		fists[1].z=clampf(fists[1].z,-margin.y,margin.y)
+	if lost>0:
+		var k=sat(lost/.25)*sat((1.0-lost)/.12)
+		if lost_kind==1:
+			# Legs gone: sags at the knees, arms hang down.
+			y-=(.17+.04*sin(now*9))*k
+			for i in 2: fists[i]=fists[i].lerp(xyz(pos+dir*.35-dir.orthogonal()*(2*i-1)*.48,.85),.8*k)
+			head.y-=.17*k
+		elif lost_kind==2:
+			# Spinning: arms fling out to the sides.
+			for i in 2: fists[i]=fists[i].lerp(xyz(pos-dir.orthogonal()*(2*i-1)*1.05+dir*.2*sin(now*7+i),1.45+.2*sin(now*8+i*2)),.85*k)
+	if tremor>0:
+		# Gloves driven back into the face, then a fading shake through arms and head.
+		var k=tremor/.55
+		var jolt=curve((k-.75)/.25)
+		for i in 2:
+			fists[i]+=xyz(-dir*.16*jolt,0)+Vector3(sin(now*61+i*2.1),sin(now*53+i),cos(now*67+i*1.3))*.028*k
+		head+=Vector3(sin(now*47),0,cos(now*59))*.018*k
+		tilt+=sin(now*43)*.01*k
 	if hang_w>0:
 		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
@@ -586,11 +645,22 @@ func resolve(b,c,now,emit):
 	var precision=.78+.22*c.zone_scale
 	var impulse=(.88 if c.block else minf(5.2,[2.17,3.5,2.45][h]*stamina_impact*profile.power*precision*(1.34 if charged else 1.0)))*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
 	var power=POWER[h]*profile.power
-	if charged: power*=1.7
+	if charged: power*=2.5
 	b.last_contact=c.get("point",b.head)
 	b.impact=stamina_impact*profile.power*c.zone_scale*(1.55 if charged else 1.0)
 	if c.block:
-		if not parry and b.hp>1:
+		if charged:
+			# The super hook hammers through the guard: a third of its damage and a big
+			# bite out of stamina, parried or not.
+			b.hp=maxf(1,b.hp-lerpf(10.0,20.0,sat((profile.power-.82)/.48))*.3)
+			b.energy=maxf(0,b.energy-25)
+			b.pain=now
+			# The blow still comes through the gloves: rocked back a step, arms shaking.
+			b.tremor=.55
+			b.lean_v+=3.2
+			b.tilt_v+=2.4*signf(randf()-.5)
+			b.vel+=dir*2.1   # shoved back a step
+		elif not parry and b.hp>1:
 			b.hp=maxf(1,b.hp-power*.07)
 			b.pain=now
 		b.energy=maxf(0,b.energy-(2 if parry else (8 if hard else 4)))
@@ -617,6 +687,10 @@ func resolve(b,c,now,emit):
 		# No two punches land the same: a glancing one takes less, a flush one more.
 		power*=c.zone_scale*randf_range(.92,1.08)
 		power*=stamina_impact
+		if charged:
+			# Super hook: a fixed blow by the fighter's strength, 20 for the strongest (power 1.30)
+			# down to half of that for the weakest (.82).
+			power=lerpf(10.0,20.0,sat((profile.power-.82)/.48))
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
 		if hard and fatigue>=50.0:
 			b.hp=maxf(0,b.hp-power)
@@ -659,6 +733,13 @@ func resolve(b,c,now,emit):
 			b.vel+=dir*.5
 		b.attack=-1
 		b.charged_attack=false
+		# Caught while loading up: the charge is gone and the wasted effort costs him stamina.
+		if b.charging_right or b.queued_charge:
+			b.energy=maxf(0,b.energy-15)
+			b.charge_broken=b.charging_right
+			emit.call("charge_lost",b,true)
+			b.charge_w=0.0
+			b.charge_time=0.0
 		b.charging_right=false
 		b.queued_charge=false
 		last_hit=now
@@ -668,6 +749,16 @@ func resolve(b,c,now,emit):
 	if c.block and not b.rocked and previous_hp>ROCK_HP and b.hp>0 and b.hp<=ROCK_HP:
 		b.start_rock()
 	lean_recoil(b,impulse,h,c.block)
+	if charged and not c.block:
+		# The super hook whips his head round and throws him off his feet a step.
+		b.tilt_v*=2.3
+		b.lean_v+=4.5
+		if b.hp>0 and b.rock_left<=0: b.vel+=dir*2.2+dir.orthogonal()*1.2
+		if b.hp>0 and not b.floored:
+			b.lost=1.0
+			b.lost_kind=randi()%3
+			b.cancel_hands()
+			b.guard=0
 
 # Driven into the ropes: close to a rope line and pushed toward it.
 func against_rope(push):
@@ -699,6 +790,7 @@ func knock_down(push,hand=0,hit_force=0.0,head_hit=false):
 
 # Back on his feet after a knockdown.
 func get_up():
+	lost=0.0
 	if rope_down:
 		var stride=dir*.292+dir.orthogonal()*.2
 		feet=[xyz(pos-stride,0),xyz(pos+stride,0)]
