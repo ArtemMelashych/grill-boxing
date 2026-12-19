@@ -10,6 +10,9 @@ const PUNISH=[.2,.55,.9]
 const REACT=[.3,.17,.09]
 # Chance to follow a landed punch with the next one of a combination.
 const FOLLOW=[.15,.45,.72]
+# Super hook: chance per decision to start loading one, and the rest between tries.
+const SUPER=[.05,.07,.09]
+const SUPER_REST=[14.0,10.0,7.0]
 const Boxer=preload("res://boxer.gd")
 var level=1
 var whiff_seen=-1.0
@@ -24,6 +27,9 @@ var side=1
 var circle_until=0.0
 var combo=0
 var followed=false
+var charging=false
+var charge_ticks=0
+var super_ready=-1.0
 
 func reset(difficulty,seed_value):
 	level=clampi(difficulty,0,2)
@@ -38,6 +44,9 @@ func reset(difficulty,seed_value):
 	whiff_seen=-1.0
 	whiff_try=false
 	whiff_hand=0
+	charging=false
+	charge_ticks=0
+	super_ready=-1.0
 
 # A punch that passed its landing point without contact leaves the attacker open until it ends,
 # and the guard needs a moment to come back up, so the bot keeps pressing briefly after that.
@@ -72,6 +81,10 @@ func sample(game):
 	var dt=game.DT
 	decision-=dt
 	cooldown-=dt
+	if super_ready<0: super_ready=game.now+rng.randf_range(4.0,8.0)
+	if charging:
+		var reply=load_super(game,me,foe)
+		if reply: return reply
 	if me.attack<0: followed=false
 	elif me.contact>=0 and not followed and foe.hp>0:
 		followed=true
@@ -118,11 +131,17 @@ func sample(game):
 		elif me.attack<0 and (threat or (approach and dist<2.18 and rng.randf()<.4)) and rng.randf()<DEFEND[level]:
 			blocking=true
 			if level and rng.randf()<.58: movement=across if edge else -axis
+		elif me.attack<0 and game.now>=super_ready and me.energy>54 and dist>1.2 and dist<3.1 and foe.attack<0 and rng.randf()<SUPER[level]*(3.0 if foe.lost>0 or foe.stun>0 else 1.0):
+			# Wind up the super hook from just outside reach, then step in to throw it.
+			charging=true
+			charge_ticks=0
+			return {move=-axis*.2,hand=-1,block=false,hold_right=true}
 		elif dist>2.04 or me.dir.dot(axis)<.72:
 			movement=axis+across*(.16*level if dist>2.7 else .03)
 		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=Boxer.COST[1]+4 and rng.randf()<.84:
 			movement=across+axis*.38
-		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level]:
+		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level] and not (game.now>=super_ready and me.energy<58):
+			# (When a super hook is due, he holds his punches a moment to save the stamina for it.)
 			var close=dist<1.73
 			var flank=foe.dir.dot(-axis)<.82
 			var roll=rng.randf()
@@ -141,3 +160,21 @@ func sample(game):
 		if edge and movement.dot(me.pos)>0: movement=across
 		movement=movement.limit_length()*PACE[level]
 	return {move=movement,hand=hand,block=blocking}
+
+# Holding the super hook: keep a little room while it loads, step in once it is ready, throw it
+# in range (or anyway if it has been held too long). A hit that breaks the wind-up ends the try.
+func load_super(game,me,foe):
+	charge_ticks+=1
+	if charge_ticks>2 and not me.charging_right:
+		charging=false
+		super_ready=game.now+SUPER_REST[level]*rng.randf_range(.8,1.3)
+		return null
+	var dist=me.pos.distance_to(foe.pos)
+	var axis=me.pos.direction_to(foe.pos)
+	var ready=me.charge_time>=1.0
+	if ready and (dist<2.0 or me.charge_time>2.4):
+		charging=false
+		super_ready=game.now+SUPER_REST[level]*rng.randf_range(.8,1.3)
+		return {move=axis*.3,hand=1,block=false,hold_right=false,release_right=true}
+	var step=axis*.5 if ready else (-axis*.3 if dist<1.6 else axis.orthogonal()*.3)
+	return {move=step*PACE[level],hand=-1,block=false,hold_right=true}

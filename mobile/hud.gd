@@ -16,6 +16,14 @@ var styles={}
 var font=ThemeDB.fallback_font
 var bold=FontVariation.new()
 var compact=false
+# Opacity for what is being drawn: the top bars ease to half once the bout is on, the pad is at half.
+var fade=1.0
+var top_alpha=1.0
+var fight_time=0.0   # seconds the bout has been on, for the slow fade of the top bars
+var top_clock=0
+
+func a(c):
+	return Color(c.r,c.g,c.b,c.a*fade)
 # Lobby fighter cards, by model index.
 const ROLES=["УНИВЕРСАЛ","СКОРОСТНОЙ","ТАНК","НОКАУТЁР"]
 const ABOUT=[
@@ -153,6 +161,8 @@ func layout():
 	queue_redraw()
 
 func panel(rect,color,r=14,border=Color.TRANSPARENT,stroke=0):
+	color=a(color)
+	border=a(border)
 	var key=[color,r,border,stroke]
 	if not styles.has(key):
 		var style=StyleBoxFlat.new()
@@ -166,8 +176,8 @@ func panel(rect,color,r=14,border=Color.TRANSPARENT,stroke=0):
 func txt(s,x,y,sz,c=MILK,heavy=true,outline=0):
 	var face=bold if heavy else font
 	var p=Vector2(x-face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x*.5,y+sz*.34).round()
-	if outline: draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,outline,Color("14172c"))
-	draw_string(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,c)
+	if outline: draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,outline,a(Color("14172c")))
+	draw_string(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,a(c))
 
 func btn(action,s,x,y,w,h,fill=INK,c=MILK,sz=19,active=false):
 	var rect=Rect2(x-w/2,y-h/2,w,h)
@@ -204,7 +214,7 @@ func draw_corner(i,choosing):
 		rect.size.x*=value
 		if value>.005: panel(rect,GOLD if j else col,4)
 	for j in 3:
-		draw_circle(Vector2(x+w-17-j*15,y+83),3.5,GOLD if j<a.wins else Color("566480"))
+		draw_circle(Vector2(x+w-17-j*15,y+83),3.5,self.a(GOLD if j<a.wins else Color("566480")))
 	if choosing:
 		var count=game.roster.size()
 		var width=w/count
@@ -244,33 +254,56 @@ func draw_corner(i,choosing):
 func draw_pad():
 	var center=pad.stick
 	var held=pad.fingers.values()
-	draw_circle(center,pad.radius+8,Color("07102055"))
-	draw_circle(center,pad.radius,Color("111a308c"))
-	draw_arc(center,pad.radius,0,TAU,64,Color("91d7ff9a"),3,true)
-	draw_arc(center,pad.radius*.76,0,TAU,64,Color("91d7ff32"),2,true)
+	draw_circle(center,pad.radius+8,a(Color("07102055")))
+	draw_circle(center,pad.radius,a(Color("111a308c")))
+	draw_arc(center,pad.radius,0,TAU,64,a(Color("91d7ff9a")),3,true)
+	draw_arc(center,pad.radius*.76,0,TAU,64,a(Color("91d7ff32")),2,true)
 	for j in 8:
 		var dir=Vector2.from_angle(TAU*j/8.0)
-		draw_line(center+dir*(pad.radius-10),center+dir*(pad.radius-4),Color("c3e3ff70"),2,true)
+		draw_line(center+dir*(pad.radius-10),center+dir*(pad.radius-4),a(Color("c3e3ff70")),2,true)
 	var knob=center+pad.move*pad.radius*.64
 	var knob_r=clampf(pad.radius*.43,34,46)
-	draw_circle(knob,knob_r+4,Color("06101f55"))
-	draw_circle(knob,knob_r,Color("1478edc9"))
-	draw_circle(knob-Vector2(0,knob_r*.12),knob_r*.72,Color("3998ffb8"))
-	draw_arc(knob,knob_r,0,TAU,48,Color("fff6dfcc"),2,true)
+	draw_circle(knob,knob_r+4,a(Color("06101f55")))
+	draw_circle(knob,knob_r,a(Color("1478edc9")))
+	draw_circle(knob-Vector2(0,knob_r*.12),knob_r*.72,a(Color("3998ffb8")))
+	draw_arc(knob,knob_r,0,TAU,48,a(Color("fff6dfcc")),2,true)
 	txt("✦" if font.has_char(10022) else "+",knob.x,knob.y,26)
 	for j in 4:
 		var p=pad.centers[j]
 		var pressed=j in held or [KEY_Q,KEY_E,KEY_R,KEY_Z][j] in pad.keys
 		var r=pad.block_radius if j==2 else pad.action_radius
-		draw_circle(p,r+5,Color("07102055"))
+		draw_circle(p,r+5,a(Color("07102055")))
 		var idle=Color("263651b8") if j==2 else Color("111a30b8")
-		draw_circle(p,r,GOLD if pressed else idle)
-		draw_arc(p,r,0,TAU,56,MILK if pressed else (Color("9bd7ffdf") if j==2 else Color("ffcc49d0")),3,true)
+		draw_circle(p,r,a(GOLD if pressed else idle))
+		draw_arc(p,r,0,TAU,56,a(MILK if pressed else (Color("9bd7ffdf") if j==2 else Color("ffcc49d0"))),3,true)
 		var color=INK if pressed else MILK
 		var glyph_size=clampi(roundi(r*.49),24,32)
 		var label_size=clampi(roundi(r*.25),13,16)
 		txt(["Л","П","БЛОК","А"][j],p.x,p.y-9,glyph_size,color)
 		txt(["Прямой","Хук","Защита","Апперкот"][j],p.x,p.y+roundi(r*.36),label_size,color,false)
+
+# Get-up: a round button with a red rim and an up arrow; every tap fills it from the bottom
+# with a red gradient, and it is solid red once he is back on his feet.
+func draw_getup(c,r):
+	var fill=clampf(game.fill,0,1)
+	draw_circle(c,r+8,Color("07102088"))
+	draw_circle(c,r,Color("101428e6"))
+	if fill>0:
+		var level=clampf(1.0-2.0*fill,-1,1)
+		var a0=asin(level)
+		var points=PackedVector2Array()
+		var colors=PackedColorArray()
+		for k in 41:
+			var p=c+Vector2.from_angle(lerpf(a0,PI-a0,k/40.0))*r
+			points.append(p)
+			# Deep red at the bottom, brighter towards the rising edge.
+			colors.append(Color("8e0f1f").lerp(Color("ff3b3b"),clampf((c.y+r-p.y)/(2*r),0,1)))
+		if points.size()>2: draw_polygon(points,colors)
+	draw_arc(c,r,0,TAU,72,RED,6,true)
+	var ink=RED.lerp(MILK,fill)
+	var s=r/74.0
+	draw_colored_polygon(PackedVector2Array([c+Vector2(0,-42)*s,c+Vector2(32,-6)*s,c+Vector2(13,-6)*s,c+Vector2(13,36)*s,c+Vector2(-13,36)*s,c+Vector2(-13,-6)*s,c+Vector2(-32,-6)*s]),ink)
+	buttons.append([Rect2(c-Vector2(r,r)*1.15,Vector2(r,r)*2.3),"getup"])
 
 # Draw the fight layout once at start-up (under the splash) so its fonts and shapes are
 # ready; otherwise the first frame of the countdown stalls.
@@ -316,6 +349,13 @@ func draw_frame():
 	if game.phase=="intro" and game.select<2:
 		draw_select()
 		return
+	var t=Time.get_ticks_msec()
+	var elapsed=minf(.1,(t-top_clock)/1000.0)
+	top_clock=t
+	# Top bars: a slow, smooth ease to half over five seconds once the bout is on; back at once otherwise.
+	fight_time=fight_time+elapsed if game.phase in ["fight","down","ko","break"] else 0.0
+	top_alpha=1.0-.5*smoothstep(0.0,5.0,fight_time)
+	fade=snappedf(top_alpha,.004)
 	for i in 2: draw_corner(i,game.phase=="end")
 	panel(Rect2(x-105,y,210,97),INK,17,Color("fbbc51"),2)
 	txt("РАУНД  %d / 3"%game.round_no,x,y+21,18,GOLD)
@@ -323,17 +363,16 @@ func draw_frame():
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down"]:
 		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
+		fade=.5 if game.phase!="count" else 1.0
 		if playing or (game.phase=="down" and game.downed==1): draw_pad()
+		fade=1.0
 		var counting=game.phase=="down"
 		if game.pop:
 			txt(game.pop,x,center-70 if counting else (center if game.phase=="count" else y+170),78 if game.phase=="count" or (counting and game.pop.length()<3) else 45,GOLD,true,12)
-		if counting and game.downed==0 and not game.rising:
+		if counting and game.downed==0:   # stays up, solid red, while he gets to his feet
 			# Get-up: tap the big button; the bar shows how close you are.
-			var bar=Rect2(x-190,center+150,380,22)
-			draw_rect(bar.grow(3),Color("14172c"))
-			draw_rect(Rect2(bar.position,Vector2(bar.size.x*game.fill,bar.size.y)),GOLD)
-			btn("getup","ВСТАВАЙ!",x,center+75,320,100,GOLD,INK,34)
-			txt("Жми быстрее, пока не досчитали до 10!",x,center+195,18,MILK,true,6)
+			draw_getup(Vector2(x,center+80),74.0)
+			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
 		if not OS.has_feature("mobile") and not pad.touch_active: txt("WASD    •    Q  Прямой    E  Хук    Z  Апперкот    R  Блок",x,bottom-28,16,MILK,true,6)
 		return
