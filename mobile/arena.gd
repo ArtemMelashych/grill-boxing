@@ -15,6 +15,8 @@ var focus=Vector3(0,1.95,0)
 var pitch=.27
 var boom=9.0
 var drops=[]
+var drop_draw=MultiMeshInstance3D.new()
+var drops_alive=false
 var cursor=0
 
 func _ready():
@@ -57,6 +59,8 @@ func _ready():
 	geo.cap_top=false
 	geo.cap_bottom=false
 	for i in 2: dolls.append(Doll.new(stage,i,geo))
+	for m in stage.find_children("*","GeometryInstance3D",true,false): m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for d in dolls: d.shadow_casters()
 	for i in 21:
 		var n=stage.find_child("Fan"+str(i),true,false)
 		var arms=[]
@@ -98,12 +102,18 @@ func _ready():
 	water.albedo_color=Color("ccf6ff")
 	water.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	ball.material=water
+	# All drops share one MultiMesh: a single draw call however many are flying.
+	var mm=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.mesh=ball
+	mm.instance_count=64
+	mm.custom_aabb=AABB(Vector3(-8,-1,-6),Vector3(16,8,12))
+	drop_draw.multimesh=mm
+	drop_draw.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(drop_draw)
 	for i in 64:
-		var n=MeshInstance3D.new()
-		n.mesh=ball
-		n.hide()
-		add_child(n)
-		drops.append({node=n,vel=Vector3.ZERO,life=0.0})
+		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+		drops.append({pos=Vector3.ZERO,size=Vector3.ZERO,vel=Vector3.ZERO,life=0.0})
 	quality(false)
 
 func batch_fans():
@@ -145,7 +155,6 @@ func quality(enabled):
 	low=enabled
 	key.shadow_enabled=not low
 	key.light_energy=.78 if low else .50
-	Engine.max_fps=30 if low else 60
 	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
 	resize()
 
@@ -164,11 +173,11 @@ func fx(kind,b,strong):
 	for i in (10 if low else (42 if strong else 16)):
 		cursor=(cursor+1)%drops.size()
 		var q=drops[cursor]
-		q.node.position=b.head+B.xyz(b.dir*.26,-.22)
-		q.node.scale=Vector3(1,1,2.5)*randf_range(.017,.046)
+		q.pos=b.head+B.xyz(b.dir*.26,-.22)
+		q.size=Vector3(1,1,2.5)*randf_range(.017,.046)
 		q.vel=Vector3(randf_range(-2.9,2.9),randf_range(.59,3.98),randf_range(-2.15,2.15))-B.xyz(b.dir,0)*(4.95 if strong else 1.55)
 		q.life=(.49 if strong else .29)+randf()*.28
-		q.node.show()
+	drops_alive=true
 
 func update(game,dt,sound):
 	var a=game.pair[0]
@@ -194,12 +203,22 @@ func update(game,dt,sound):
 	for p in game.pair:
 		dolls[p.id].draw(p,game,sound.jaw(p.id))
 		screen[p.id]=camera.unproject_position(B.xyz(p.pos,1.4)).x/get_viewport().get_visible_rect().size.x
-	for q in drops:
-		if q.life<=0: continue
-		q.vel.y-=dt*10.8
-		q.node.position+=q.vel*dt
-		q.life-=dt
-		if q.life<=0 or q.node.position.y<0: q.node.hide()
+	if drops_alive:
+		drops_alive=false
+		var mm=drop_draw.multimesh
+		for i in drops.size():
+			var q=drops[i]
+			if q.life<=0: continue
+			q.vel.y-=dt*10.8
+			q.pos+=q.vel*dt
+			q.life-=dt
+			if q.pos.y<0: q.life=0.0
+			var alive=q.life>0
+			drops_alive=drops_alive or alive
+			# Stretch each drop along its flight, as the separate nodes did with their scale.
+			var heading=q.vel.normalized() if q.vel.length()>.01 else Vector3.FORWARD
+			var basis=Basis.looking_at(heading,Vector3.RIGHT if absf(heading.y)>.98 else Vector3.UP).scaled_local(q.size) if alive else Basis.from_scale(Vector3.ZERO)
+			mm.set_instance_transform(i,Transform3D(basis,q.pos))
 	var update_fans=now-last_fans>=(.065 if low else .029)
 	for i in crowd.size():
 		if not update_fans: break

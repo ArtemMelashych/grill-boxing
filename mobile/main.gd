@@ -38,6 +38,11 @@ func _ready():
 	ready_to_play=true
 	publish_phase()
 	resized()
+	pace()
+
+# Menus and pause need no 60 fps: halving the frame rate there saves the most battery.
+func pace():
+	Engine.max_fps=30 if arena.low or game.phase in ["intro","end","pause"] else 60
 
 func resized():
 	pad.clear()
@@ -53,6 +58,7 @@ func publish_phase():
 
 func phase_changed():
 	publish_phase()
+	pace()
 	pad.clear()
 	if game.phase=="count":
 		slow=0.0
@@ -98,6 +104,7 @@ func action(key):
 		settings.set_value("game","level",level)
 		settings.set_value("game","low",arena.low)
 		settings.save("user://boxing.cfg")
+		pace()
 	hud.queue_redraw()
 
 func _input(e):

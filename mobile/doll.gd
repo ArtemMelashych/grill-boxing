@@ -59,6 +59,20 @@ func _init(pack,i,geo):
 	shadow.rotation.x=-PI/2
 	shadow.get_child(0).cast_shadow=0
 
+# The shadow pass costs a draw per caster: only the big moving shapes are worth it,
+# face details and boots stay out (the blob shadow covers the feet).
+func shadow_casters():
+	var parts=[]
+	for k in 3:
+		parts+=bodies[k].get_children()
+		parts.append(shorts[k])
+		parts+=shorts[k].find_children("*","GeometryInstance3D",true,false)
+	for g in gloves:
+		parts.append(g)
+		parts+=g.find_children("*","GeometryInstance3D",true,false)
+	for part in parts+arms+legs:
+		if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
 func select(data):
 	if current==data: return
 	current=data
