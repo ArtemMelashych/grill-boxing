@@ -3,8 +3,7 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
-		<link rel="preload" as="image" media="(orientation:landscape),(pointer:coarse)" href="faceoff.jpg?v=1a02f50d36fa6d71" fetchpriority="high">
-<link rel="preload" as="image" media="(orientation:portrait) and (pointer:fine)" href="portrait.jpg?v=e05f16ae01902605" fetchpriority="high">
+		<link rel="preload" as="image" href="faceoff.jpg?v=1a02f50d36fa6d71" fetchpriority="high">
 <title>Grill Boxing</title>
 		<style>
 html, body, #canvas {
@@ -66,8 +65,6 @@ body {
 #turn{display:none}
 @media(orientation:portrait) and (pointer:fine){
  #status.playable{display:block;opacity:1;pointer-events:auto}
- #status::before{background-image:url(portrait.jpg?v=e05f16ae01902605)}
- #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg?v=e05f16ae01902605) center 34%/cover no-repeat}
  #poster::after{background:linear-gradient(transparent 62%,#070917ab 78%,#07091755)}
  #meter{width:min(78vw,50vh);top:73%}
  #meter header{font-size:clamp(12px,1.8vh,22px)}
@@ -84,17 +81,16 @@ body {
 @media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 3/5){
  #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
 }
-/* Phones held upright get the landscape game turned a quarter, so nobody is asked to rotate. */
-@media(orientation:portrait) and (pointer:coarse){
- #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
- /* Godot writes position, top and left inline on the canvas. */
- #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
- #meter{width:min(44vh,76vw)}
- #meter header{font-size:clamp(11px,2.95vw,23px)}
- #track{margin-top:1.2vw}
- #rail{height:clamp(6px,1.55vw,14px)}
- #embers i{animation-name:rise-turned}
-}
+/* A turned mobile viewport keeps the canvas and splash in landscape coordinates. */
+html.grill-turned #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #status.playable{display:none}
+html.grill-turned #meter{width:min(44vh,76vw);top:82%}
+html.grill-turned #meter header{font-size:clamp(11px,2.95vw,23px)}
+html.grill-turned #track{margin-top:1.2vw}
+html.grill-turned #rail{height:clamp(6px,1.55vw,14px)}
+html.grill-turned #embers i{animation-name:rise-turned}
+html.grill-turned #turn{display:none}
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
@@ -150,13 +146,16 @@ body{background:#101428;overscroll-behavior:none}
 </div>
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
-window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+window.grillTurn=()=>matchMedia('(orientation:portrait)').matches&&(matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0);
 // Some mobile browsers report the new orientation before the viewport has settled.
 // Re-run Godot's canvas sizing once the physical rotation finishes.
 let turnResizeTimer=0;
 function settleTurn(){
  clearTimeout(turnResizeTimer);
- turnResizeTimer=setTimeout(()=>window.dispatchEvent(new Event('resize')),320);
+ turnResizeTimer=setTimeout(()=>{
+  document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+  window.dispatchEvent(new Event('resize'));
+ },320);
 }
 window.addEventListener('orientationchange',settleTurn,{passive:true});
 if(window.screen?.orientation?.addEventListener)window.screen.orientation.addEventListener('change',settleTurn,{passive:true});
@@ -169,6 +168,7 @@ window.grillSafe=()=>{
  return JSON.stringify(window.grillTurn()?{l:t,t:r,r:b,b:l,w:innerHeight}:{l,t,r,b,w:innerWidth});
 };
 const splash=document.getElementById('status');
+document.documentElement.classList.toggle('grill-turned',window.grillTurn());
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');
 const fill=document.getElementById('fill');
@@ -242,7 +242,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='6babf49c41ab1a08';
+ const current='ce06d94b754a5eb0';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -291,10 +291,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=2c6ce33ec9e2be9f" onerror="failed('index.js')"></script>
+<script src="index.js?v=5324960c4f9ac942" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31902488,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31903704,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});

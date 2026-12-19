@@ -36,8 +36,6 @@ const style=`
 #turn{display:none}
 @media(orientation:portrait) and (pointer:fine){
  #status.playable{display:block;opacity:1;pointer-events:auto}
- #status::before{background-image:url(portrait.jpg)}
- #poster{width:100%;height:100%;aspect-ratio:auto;background:url(portrait.jpg) center 34%/cover no-repeat}
  #poster::after{background:linear-gradient(transparent 62%,#070917ab 78%,#07091755)}
  #meter{width:min(78vw,50vh);top:73%}
  #meter header{font-size:clamp(12px,1.8vh,22px)}
@@ -54,17 +52,16 @@ const style=`
 @media(orientation:portrait) and (pointer:fine) and (min-aspect-ratio: 3/5){
  #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
 }
-/* Phones held upright get the landscape game turned a quarter, so nobody is asked to rotate. */
-@media(orientation:portrait) and (pointer:coarse){
- #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
- /* Godot writes position, top and left inline on the canvas. */
- #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
- #meter{width:min(44vh,76vw)}
- #meter header{font-size:clamp(11px,2.95vw,23px)}
- #track{margin-top:1.2vw}
- #rail{height:clamp(6px,1.55vw,14px)}
- #embers i{animation-name:rise-turned}
-}
+/* A turned mobile viewport keeps the canvas and splash in landscape coordinates. */
+html.grill-turned #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;transform-origin:0 0;transform:rotate(90deg)}
+html.grill-turned #status.playable{display:none}
+html.grill-turned #meter{width:min(44vh,76vw);top:82%}
+html.grill-turned #meter header{font-size:clamp(11px,2.95vw,23px)}
+html.grill-turned #track{margin-top:1.2vw}
+html.grill-turned #rail{height:clamp(6px,1.55vw,14px)}
+html.grill-turned #embers i{animation-name:rise-turned}
+html.grill-turned #turn{display:none}
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
@@ -90,13 +87,16 @@ const content=`
 </div>
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
-window.grillTurn=()=>matchMedia('(orientation:portrait) and (pointer:coarse)').matches;
+window.grillTurn=()=>matchMedia('(orientation:portrait)').matches&&(matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0);
 // Some mobile browsers report the new orientation before the viewport has settled.
 // Re-run Godot's canvas sizing once the physical rotation finishes.
 let turnResizeTimer=0;
 function settleTurn(){
  clearTimeout(turnResizeTimer);
- turnResizeTimer=setTimeout(()=>window.dispatchEvent(new Event('resize')),320);
+ turnResizeTimer=setTimeout(()=>{
+  document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+  window.dispatchEvent(new Event('resize'));
+ },320);
 }
 window.addEventListener('orientationchange',settleTurn,{passive:true});
 if(window.screen?.orientation?.addEventListener)window.screen.orientation.addEventListener('change',settleTurn,{passive:true});
@@ -109,6 +109,7 @@ window.grillSafe=()=>{
  return JSON.stringify(window.grillTurn()?{l:t,t:r,r:b,b:l,w:innerHeight}:{l,t,r,b,w:innerWidth});
 };
 const splash=document.getElementById('status');
+document.documentElement.classList.toggle('grill-turned',window.grillTurn());
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');
 const fill=document.getElementById('fill');
@@ -189,7 +190,7 @@ module.exports=html=>{
  const tail=html.indexOf('</script>',end);
  if(start<0||!config||tail<0)throw Error('Unexpected Godot HTML template');
  return html.slice(0,start)
- .replace('<title>', '<link rel="preload" as="image" media="(orientation:landscape),(pointer:coarse)" href="faceoff.jpg" fetchpriority="high">\n<link rel="preload" as="image" media="(orientation:portrait) and (pointer:fine)" href="portrait.jpg" fetchpriority="high">\n<title>')
+ .replace('<title>', '<link rel="preload" as="image" href="faceoff.jpg" fetchpriority="high">\n<title>')
  .replace(/#status, #status-splash,[\s\S]*?<\/style>/,style+'</style>')+content+`
 <script>
 ${config[0]}
