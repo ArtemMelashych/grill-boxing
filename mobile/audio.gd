@@ -21,10 +21,12 @@ var envelope=PackedByteArray()
 func channel():
 	var p=AudioStreamPlayer.new()
 	add_child(p)
-	if OS.has_feature("web"): p.playback_type=AudioServer.PLAYBACK_TYPE_STREAM
+	if OS.has_feature("web"): p.playback_type=AudioServer.PLAYBACK_TYPE_SAMPLE
 	return p
 
 func _ready():
+	# Web samples mix on the browser bus. Leave headroom for simultaneous voices and hits.
+	if OS.has_feature("web"): AudioServer.set_bus_volume_db(0,-6.0)
 	crowd=channel()
 	crowd.stream=load("res://fx/crowd.wav")
 	crowd.stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
@@ -40,6 +42,7 @@ func mute():
 	on=not on
 	AudioServer.set_bus_mute(0,not on)
 	if not on: silence()
+	else: fx("beep",1.3)
 
 func silence():
 	voice.stop()
@@ -49,6 +52,7 @@ func silence():
 
 func toggle_commentary():
 	commentary=not commentary
+	fx("beep",1.25 if commentary else .78)
 	if not commentary:
 		waiting=""
 		announcer.stop()

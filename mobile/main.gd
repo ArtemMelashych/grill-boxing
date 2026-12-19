@@ -83,7 +83,10 @@ func action(key):
 				var ids=key.substr(4).split(":")
 				game.choose(int(ids[0]),int(ids[1]))
 			if key.begins_with("level"): level=int(key.right(1))
+	if key.begins_with("pick"):
+		sound.fx("block",1.22)
 	if key=="quality" or key.begins_with("level"):
+		sound.fx("beep",1.0+level*.24)
 		settings.set_value("game","level",level)
 		settings.set_value("game","low",arena.low)
 		settings.save("user://boxing.cfg")
