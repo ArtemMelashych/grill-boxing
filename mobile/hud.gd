@@ -36,6 +36,12 @@ func layout():
 		var safe=Rect2(DisplayServer.get_display_safe_area())
 		if safe.has_area() and screen.x>0 and screen.y>0:
 			cut=Rect2(safe.position*v/screen,safe.size*v/screen)
+	elif OS.has_feature("web"):
+		# The page covers the notch and home bar (viewport-fit=cover); intro.cjs reports their insets.
+		var data=JSON.parse_string(str(JavaScriptBridge.eval("window.grillSafe?window.grillSafe():''")))
+		if data is Dictionary and data.get("w",0)>0:
+			var k=v.x/data.w
+			cut=Rect2(data.l*k,data.t*k,v.x-(data.l+data.r)*k,v.y-(data.t+data.b)*k)
 	area=cut.grow(-16)
 	compact=area.size.x<1240
 	pad.layout(area)
