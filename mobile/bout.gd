@@ -159,7 +159,7 @@ func start_down(b):
 	pop="НОКДАУН!"
 	status=""
 	cheer=1.5
-	freeze=.124
+	freeze=.055
 	# The bot gets up from the first knockdown, and from the second most of the time.
 	rise_at=-1
 	if b.id==1:
@@ -207,6 +207,18 @@ func knocked(dt,inputs):
 	var hand=command.hand if a.id==0 else -1
 	var blocking=command.block if a.id==0 else false
 	a.advance(b,{move=move,hand=hand,block=blocking},now,notify)
+	# Reserve the space between heels and head until the count ends.
+	var extent=b.fall_pose if b.knockdown_fall and not b.rope_down else 0.0
+	var nearest=b.pos
+	if extent>0:
+		nearest=Geometry2D.get_closest_point_to_segment(a.pos,b.pos-b.fall_dir*.52*extent,b.pos+b.fall_dir*1.72*extent)
+	var clear=a.profile.body_radius+b.profile.body_radius+.09
+	var outward=nearest.direction_to(a.pos)
+	if outward==Vector2.ZERO: outward=away
+	if a.pos.distance_to(nearest)<clear:
+		a.pos=nearest+outward*clear
+		a.vel-=outward*minf(0,a.vel.dot(outward))
+	a.pos=a.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 	a.footwork(notify)
 	a.pose(now,b.profile.head_height)
 	if rising:
@@ -314,7 +326,10 @@ func constrain():
 		var dirty=false
 		# Give the procedural arms and gloves a little extra room during the shove.
 		# The old body-only radius let the rendered forearms overlap in a clinch.
-		var safe_gap=separation+(.32 if a.clinch_t>=0.0 or b.clinch_t>=0.0 else .06)
+		var safe_gap=separation+.06
+		var shove_t=maxf(a.clinch_t,b.clinch_t)
+		if shove_t>=0:
+			safe_gap+=.26*Boxer.drive_curve(shove_t/.16)*(1-Boxer.curve((shove_t-.28)/.2))
 		if d<safe_gap:
 			var n=a.pos.direction_to(b.pos) if d else a.dir
 			var delta=n*(safe_gap-d)*.5
@@ -349,10 +364,8 @@ func start_clinch(a,b,axis):
 	pushed.clinch_role=-1
 	pusher.energy=maxf(0,pusher.energy-1.6)
 	pushed.energy=maxf(0,pushed.energy-2.2)
-	pusher.pos-=away*.075
-	pushed.pos+=away*.14
-	pusher.vel-=away*.45
-	pushed.vel+=away*1.45
+	pusher.push_axis=-away*.8
+	pushed.push_axis=away*2.7
 	clinch_ready=now+.9
 	shake=maxf(shake,.035)
 	event.emit("clinch",pushed,true)
@@ -362,7 +375,12 @@ func simulate(inputs):
 	constrain()
 	for a in pair:
 		a.footwork(notify)
-		a.pose(now,pair[1-a.id].profile.head_height)
+		var other=pair[1-a.id]
+		var normal=Boxer.xyz(a.pos.direction_to(other.pos),0)
+		var mid=Boxer.xyz((a.pos+other.pos)*.5,0)
+		for j in 2:
+			a.feet[j]-=normal*maxf(0,(a.feet[j]-mid).dot(normal)+.31)
+		a.pose(now,other.profile.head_height)
 	var contacts=[pair[0].check_contact(pair[1]),pair[1].check_contact(pair[0])]
 	for i in 2:
 		if contacts[i]: pair[i].resolve(pair[1-i],contacts[i],now,notify)
@@ -424,7 +442,7 @@ func tick(inputs):
 				phase="ko"
 				wait=0.0
 				pop="НОКАУТ!"
-				freeze=.124
+				freeze=.055
 				changed.emit()
 				event.emit("ko",null,true)
 			elif remaining<=0:

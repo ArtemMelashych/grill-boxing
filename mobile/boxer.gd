@@ -20,18 +20,45 @@ var rock_start = Vector2.ZERO
 var retreat = Vector2.ZERO
 var step_from = []
 var fall_speed=0.0
+var fall_nudge=Vector2.ZERO
+var shoe_release=[-1.0,-1.0]
+var shoe_origin=[null,null]
+var heel_impact_delay=.11
+var second_kick_start=-1.0
 var landing_energy=0.0
 var rope_deflection=Vector2.ZERO
 
 func relative_mass():
 	return [1.0,.88,1.08,1.19][clampi(profile.model_index,0,3)]
 
-func heel_height(j):
-	if not landed or rope_down or not knockdown_fall: return 0.0
-	var age=down-land_time-(.026 if j==support else 0.0)
-	if age<=0: return 0.0
-	var velocity=clampf(1.86*sqrt(landing_energy),1.25,2.38)*(.8 if j==support else 1.0)
+# Head and both heels share the shoulder impact tick. Only their rebound speeds differ.
+func rebound_height(speed):
+	if not landed or rope_down or not knockdown_fall or recovery>0: return 0.0
+	var age=down-land_time
+	var velocity=speed*clampf(sqrt(landing_energy),.84,1.12)
 	return maxf(0,age*(velocity-4.905*age))
+
+func heel_height(j):
+	if not landed:
+		var release=.36 if j==support else .27
+		var phase=sat((fall_pose-release)/(1-release))
+		return .22*curve(phase/.64)*(1-phase*phase)
+	var scale=sqrt(2.0) if floored else 2.0
+	var speed=(1.52 if j==support else 1.85)*scale
+	var height=rebound_height(speed) if down-land_time>=heel_impact_delay else 0.0
+	if landed and down-land_time<heel_impact_delay:
+		var age=down-land_time
+		var progress=sat(age/heel_impact_delay)
+		height=.22*(1-progress)*(1-progress)
+	if second_kick_start>=0 and not floored:
+		var age=down-second_kick_start
+		if age>0:
+			var second_speed=speed*sqrt(landing_energy)*.5
+			height+=maxf(0,age*(second_speed-4.905*age))
+	return height
+
+func head_rebound():
+	return rebound_height(1.25)
 
 var rope_down=false
 var rope_load=0.0
@@ -103,6 +130,8 @@ var lean_v := 0.0
 var tilt_v := 0.0
 var walk := 0.0
 var gait := 0.0
+var leg_drive=0.0
+var push_axis=Vector2.ZERO
 var feet := []
 var active := -1
 var next := 0
@@ -157,6 +186,11 @@ var last_contact := Vector3.ZERO
 
 static func sat(x):
 	return clampf(x,0,1)
+
+# Accelerate into contact. Recovery uses the separate eased return.
+static func drive_curve(value):
+	var p=sat(value)
+	return p*p*(1.55-.55*p)
 
 static func curve(x):
 	return smoothstep(0.0,1.0,x)
@@ -272,7 +306,8 @@ func advance(b,input,now,emit):
 	if hp>0 and now-pain>3: hp=minf(100,hp+.45*DT)
 	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging
 	held=held+DT if blocking else 0.0
-	guard=sat(guard+DT*(9 if blocking else -9))
+	var guard_rate=6.0+5.0*(guard if blocking else 1.0-guard)
+	guard=sat(guard+DT*guard_rate*(1 if blocking else -1))
 	var wants_charge=bool(input.get("hold_right",false))
 	var began_hold=wants_charge and not held_right_last_tick
 	held_right_last_tick=wants_charge
@@ -329,7 +364,14 @@ func advance(b,input,now,emit):
 	var stamina_drive=.42+.58*sat(energy/65.0)
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
-	vel=vel.move_toward(move.limit_length()*(0.0 if stun else speed),(15 if move else 19)*DT*(.31 if stun else 1.0)*planted)
+	var desired=move.limit_length()*(0.0 if stun else speed)
+	var braking=desired.dot(vel)<0 or desired.length_squared()<vel.length_squared()
+	leg_drive=move_toward(leg_drive,1.0 if desired and not braking else 0.0,DT*(10 if braking else 7))
+	var accel=20.0 if braking else lerpf(10,20,curve(leg_drive))
+	vel=vel.move_toward(desired,accel*DT*(.31 if stun else 1.0)*planted)
+	if clinch_t>=0 and clinch_t<.16:
+		var shove=drive_curve(clinch_t/.16)-drive_curve((clinch_t-DT)/.16)
+		vel+=push_axis*shove
 	if attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
@@ -376,7 +418,10 @@ func footwork(emit):
 			if gait>.52: emit.call("step",self,false)
 	for i in 2:
 		var f=feet[i]
-		feet[i]=xyz(pos+(Vector2(f.x,f.z)-pos).limit_length(.668),f.y)
+		var offset=(Vector2(f.x,f.z)-pos).limit_length(.668)
+		var outside=dir.orthogonal()*(2*i-1)
+		offset+=outside*maxf(0,.15-offset.dot(outside))
+		feet[i]=joint_limit(xyz(pos+offset,f.y),.33)
 
 # Keep joint centres on this side of the midpoint and inside the rope padding.
 static func joint_limit(point,margin):
@@ -402,9 +447,9 @@ func pose(now,target_height):
 	var u=t if attack>=0 else 0.0
 	var start=START[h]
 	var land=LAND[h]
-	ext=curve((u-start)/(land-start)) if u<land else 1-curve((u-land)/(END[h]-land))
+	ext=drive_curve((u-start)/(land-start)) if u<land else 1-curve((u-land)/(END[h]-land))
 	if attack>=0 and contact>=0:
-		ext=maxf(.16,curve((contact-start)/(land-start)))*(1-curve((u-contact)/(END[h]-contact)))
+		ext=maxf(.16,drive_curve((contact-start)/(land-start)))*(1-curve((u-contact)/(END[h]-contact)))
 	wind=curve(u/start) if u<start else 1-curve((u-start)/.11)
 	var loaded=charged_attack and attack==1
 	var progress=0.0
@@ -467,7 +512,7 @@ func pose(now,target_height):
 					side=lerpf(side+.18*wind,.055,ext)+.46*sweep
 					height=lerpf(height+.35*wind,target,ext)+.145*sweep
 				2:
-					front=lerpf(front,arc,1-pow(1-ext,2))
+					front=lerpf(front,arc,ext*(1.32-.32*ext))
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		height-=.53*unsteady
@@ -667,6 +712,7 @@ func get_up():
 	land_time=-1
 	landed=false
 	fall_dir=Vector2.ZERO
+	fall_nudge=Vector2.ZERO
 	stun=0
 	lean=0
 	tilt=0
@@ -695,7 +741,8 @@ func begin_fall(axis,ko):
 	daze=0
 	clinch_t=-1
 	vel=Vector2.ZERO
-	support=0 if feet[0].y<=feet[1].y else 1
+	# Keep the front heel planted while the trailing leg unfolds.
+	support=0 if feet[1].y>feet[0].y+.01 else 1
 	active=-1
 	# A rope behind the shoulders can catch both arms before the hips drop.
 	var best_rope=0.0
@@ -717,12 +764,15 @@ func begin_fall(axis,ko):
 	if not ko and not knockdown_fall:
 		fall_dir=axis
 		return
-	fall_speed=(1.68 if ko else 1.06)+minf(.57,impact*.35)/relative_mass()
+	# Resolve the small recoil before choosing a landing corridor. Feet stay planted.
+	var distance=clampf((.048+.036*impact)/relative_mass(),.045,.10) if ko else 0.0
+	fall_nudge=(pos+axis.normalized()*distance).clamp(-LIMIT,LIMIT)-pos
+	fall_speed=(1.22 if ko else .78)+minf(.50,impact*.29)/relative_mass()
 	# Choose a clear landing corridor once, including headgear and shoulder width.
 	var best=-INF
 	for n in 64:
 		var v=Vector2.from_angle(n*TAU/64)
-		var edge=(pos+v*2.28).abs()+v.orthogonal().abs()*.49
+		var edge=(pos+fall_nudge+v*2.28).abs()+v.orthogonal().abs()*.49
 		var excess=(edge-ROPE+Vector2.ONE*.11).max(Vector2.ZERO)
 		var rank=v.dot(axis)-100*excess.length()
 		if rank>best:
@@ -745,16 +795,22 @@ func settle(dt,emit):
 			emit.call("rope",self,true)
 		return
 	if landed: return
+	if down<.16+dt:
+		var before=1-sat((down-dt)/.16)
+		var after=1-sat(down/.16)
+		pos+=fall_nudge*(before*before-after*after)
 	# Inverted pendulum, I/m = r? + k?. The pivot switches from heels to hips.
 	var hips=fall_pose>=.54
 	var r=.69 if hips else 1.14
 	var k=.43 if hips else .59
-	var gravity=9.81*r*sin(fall_pose*PI*.5)/(r*r+k*k)
+	# The centre of mass starts behind the supporting heel as the knees give way.
+	var offset=(.17 if floored else .24)*(1-curve(fall_pose/.54))
+	var gravity=9.81*r*sin(fall_pose*PI*.5+offset)/(r*r+k*k)
 	fall_speed+=gravity*dt
 	var angle=fall_pose*PI*.5+fall_speed*dt
 	fall_pose=sat(angle/(PI*.5))
 	if not hips and fall_pose>=.54:
-		fall_speed*=.9
+		fall_speed*=.98
 		emit.call("hips",self,false)
 	if fall_pose>=1:
 		landed=true
@@ -789,7 +845,17 @@ func countout_fall():
 
 func fly(emit):
 	if knockdown_fall:
+		var check_heels=landed and not rope_down and down-land_time<.92
+		var left_up=check_heels and heel_height(0)>0
+		var right_up=check_heels and heel_height(1)>0
 		settle(DT,emit)
+		# Only a descending heel reaching the canvas can release its boot.
+		if left_up and heel_height(0)<=0:
+			shoe_release[0]=down
+			if second_kick_start<0 and not floored: second_kick_start=down+.025
+		if right_up and heel_height(1)<=0:
+			shoe_release[1]=down
+			if second_kick_start<0 and not floored: second_kick_start=down+.025
 		return
 	down+=DT
 	if over:

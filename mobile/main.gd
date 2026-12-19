@@ -14,7 +14,6 @@ var pad=Controls.new()
 var bot=Bot.new()
 @export var extra_fighters: Array[BoxerProfile] = []
 var level=1
-var slow=0.0
 var ready_to_play=false
 var settings=ConfigFile.new()
 
@@ -67,7 +66,6 @@ func phase_changed():
 	pace()
 	pad.clear()
 	if game.phase=="count":
-		slow=0.0
 		bot.reset(level,randi())
 	sound.pause_audio(game.phase=="pause")
 	hud.queue_redraw()
@@ -140,10 +138,6 @@ func _input(e):
 
 func _physics_process(_dt):
 	if game.phase=="pause": return
-	if game.phase=="ko" and game.wait<.66:
-		slow+=.66
-		if slow<1: return
-		slow-=1
 	var player=pad.sample()
 	if game.phase!="fight":
 		player.hold_right=false

@@ -5,6 +5,7 @@ var bodies=[]
 var shorts=[]
 var faces=[]
 var boots=[]
+var socks=[]
 var gloves=[]
 var arms=[]
 var legs=[]
@@ -222,6 +223,7 @@ func _init(pack,i,geo):
 		mat.set_shader_parameter("tint",Color.WHITE if k==3 else base.albedo_color)
 		skins.append(mat)
 	for j in 2:
+		socks.append(make_sock(pack))
 		boots.append(pack.find_child("Boot%d%d"%[i,j],true,false))
 		gloves.append(pack.find_child("Glove%d%d"%[i,j],true,false))
 		upgrade_glove(gloves[-1])
@@ -251,6 +253,57 @@ func shadow_casters():
 	for part in parts:
 		if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
+func make_sock(pack):
+	var sock=Node3D.new()
+	pack.add_child(sock)
+	sock.hide()
+	var cotton=StandardMaterial3D.new()
+	cotton.albedo_color=Color("f9f8f2")
+	cotton.roughness=.97
+	for i in 3:
+		var part=MeshInstance3D.new()
+		var shape=SphereMesh.new()
+		shape.radial_segments=12
+		shape.rings=7
+		part.mesh=shape
+		part.material_override=cotton
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.position=[Vector3(0,.098,.035),Vector3(0,.196,-.052),Vector3(0,.31,-.052)][i]
+		part.scale=[Vector3(.215,.185,.411),Vector3(.202,.28,.211),Vector3(.224,.088,.226)][i]
+		sock.add_child(part)
+	return sock
+
+func loose_shoe(a,j):
+	var elapsed=a.down-a.shoe_release[j] if a.shoe_release[j]>=0 else -1.0
+	var boot=boots[j]
+	var sock=socks[j]
+	sock.visible=elapsed>=0
+	if not sock.visible: return
+	sock.transform=boot.transform
+	if a.shoe_origin[j]==null: a.shoe_origin[j]=boot.transform
+	var start:Transform3D=a.shoe_origin[j]
+	var center=Vector3(0,.165,.044)
+	var origin=start*center
+	var s=2*j-1
+	var away=-a.fall_dir
+	var outward=away.orthogonal()*s
+	var travel=away*(.74+.13*j)+outward*(.85+.22*j)
+	var bounds=B.ROPE-Vector2.ONE*.36
+	var from=Vector2(origin.x,origin.z)
+	var to=(from+travel).clamp(-bounds,bounds)
+	var speed=2.32+.38*j
+	var flight=(speed+sqrt(speed*speed+19.62*maxf(0,origin.y-.14)))/9.81
+	var p=B.sat(elapsed/flight)
+	var t=minf(elapsed,flight)
+	var after=maxf(0,elapsed-flight)
+	var y=origin.y+speed*t-4.905*t*t
+	y+=maxf(0,after*(.8-4.905*after))
+	var at=from.lerp(to,.91*p+.09*B.curve(after/.22))
+	var rest=Basis(Vector3.UP,atan2(travel.x,travel.y))*Basis(Vector3.BACK,s*PI*.5)
+	var spin=Basis(B.xyz(outward,0),TAU*p)
+	var rot=spin*start.basis.slerp(rest,B.curve(p))
+	boot.transform=Transform3D(rot,B.xyz(at,maxf(.14,y))-rot*center)
+
 func select(data):
 	if current==data: return
 	current=data
@@ -264,6 +317,7 @@ func select(data):
 		bodies[k].visible=not custom and k==data.model_index
 		shorts[k].visible=bodies[k].visible
 	for part in arms+legs+boots+gloves: part.visible=not custom
+	for sock in socks: sock.hide()
 	if not custom:
 		for part in arms+legs:
 			part.material_override=skins[data.model_index]
@@ -349,8 +403,15 @@ func draw(a,game,jaw):
 	var side=-d.orthogonal()
 	var age=maxf(0,a.down-a.land_time) if a.landed else 0.0
 	var u=fall if back else 0.0
-	var pelvis=B.curve((u-.065)/.475) if back else 0.0
-	var base=a.pos+fd*.45*sin(PI*.5*B.sat(u/.54))
+	var leg_side=d.orthogonal().rotated(d.orthogonal().angle_to(-fd.orthogonal())*B.curve(u/.68)) if back else d.orthogonal()
+	# A short whole-body recoil lifts the fighter before the hips drop.
+	var recoil=B.curve(u/.14)*(1-B.curve((u-.24)/.28)) if back and not a.landed else 0.0
+	var pop=.23*sin(PI*B.sat(u/.46)) if back and not a.landed else 0.0
+	var pelvis=B.drive_curve((u-.29)/.48) if back else 0.0
+	var limbs_drop=B.drive_curve((u-.74)/.26) if back else 0.0
+	var brace_hands=B.curve(u/.28)*(1-B.curve((u-.17)/.18)) if back else 0.0
+	var body_fall=B.drive_curve((u-.40)/.60) if back else fall
+	var base=a.pos+fd*(.24*recoil+.42*pelvis) if back else a.pos
 	var catch_arm=sin(PI*B.sat(u/.8)) if back and a.floored else 0.0
 	var rt=B.sat(a.down/a.fall_length) if suspended else 0.0
 	var rise=a.recovery if suspended else 0.0
@@ -361,7 +422,7 @@ func draw(a,game,jaw):
 		var gap=B.ROPE.dot(fd.abs())-a.pos.dot(fd)
 		base+=fd*((gap-.57)*brace+.09*slump-.12*sin(PI*rise))
 	# Knockdown: down on one knee, bent over. Hanging: slumped back against the ropes.
-	var kn=B.curve(a.kneel)*(1.0-fall if a.face_down else 1.0)
+	var kn=(B.curve(a.kneel) if game.rising or a.face_down else B.drive_curve(a.kneel))*(1.0-fall if a.face_down else 1.0)
 	var hg=B.curve(a.hang_w)*(1-maxf(kn,fall))
 	var drop=.25*kn+.17*hg+.29*slump
 	var rn=a.rope_n*hg
@@ -389,21 +450,23 @@ func draw(a,game,jaw):
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	hip_yaw+=.34*(a.hip_drive-a.shoulder_drive)+.075*a.windup
-	body.position=B.xyz(base,lerpf(a.y-drop,.454,pelvis if back else fall)+a.lift)
+	body.position=B.xyz(base,lerpf(a.y-drop,.454,pelvis if back else fall)+a.lift+pop)
 	body.scale=Vector3.ONE
 	var clinch_blend=0.0
 	if a.clinch_t>=0.0:
-		var extend=B.curve(a.clinch_t/.1)
+		var extend=B.drive_curve(a.clinch_t/.16)
 		var recover=B.curve((a.clinch_t-.27)/.19)
 		clinch_blend=extend*(1.0-recover)
 	var lean=(lerpf(a.bend,.69,kn))*(1-fall)
+	# Snap the head and upper body farther back during the initial knockback.
+	if back: lean-=.26*recoil
 	if a.clinch_role==1: lean-=.14*clinch_blend
 	elif a.clinch_role==-1: lean+=.2*clinch_blend
 	if suspended:
 		angle=lerp_angle(angle,atan2(-fd.x,-fd.y)+.08,brace)
 		lean=lerpf(lean,-.17+.77*bow+.14*sin(PI*rise),brace)
 	var slip=a.slip*(1-fall)*(1-brace)
-	body.basis=Basis.from_euler(Vector3(d.y*lean*.84+slip.y+rn.y*.34,angle,-d.x*lean*.84-slip.x-rn.x*.34),EULER_ORDER_ZXY)
+	body.basis=Basis(Vector3.FORWARD,-.38*recoil)*Basis.from_euler(Vector3(d.y*lean*.84+slip.y+rn.y*.34,angle,-d.x*lean*.84-slip.x-rn.x*.34),EULER_ORDER_ZXY)
 	if fall:
 		# Normal knockouts land on the back; a failed countout turns chest-down,
 		# with the head rolled slightly to one side to clear the face from the canvas.
@@ -412,15 +475,25 @@ func draw(a,game,jaw):
 		var head_roll=.28 if a.face_down else .12*a.spin+roll
 		var final=Basis(B.xyz(fd.orthogonal(),0).normalized(),final_angle)*Basis(Vector3.UP,atan2(-fd.x,-fd.y)+head_roll)
 		if back:
-			var tilt=fall*1.55-.13*sin(PI*fall) if a.floored else fall*1.55
-			var turn_to_back=lerp_angle(angle,atan2(-fd.x,-fd.y)+head_roll,B.curve(fall/.82))
+			var tilt=body_fall*PI*.5-(.13 if a.floored else .055)*sin(PI*body_fall)
+			# Face and torso share a mesh. Rock the upper end around the planted hips.
+			tilt-=a.head_rebound()/1.24
+			var turn_to_back=lerp_angle(angle,atan2(-fd.x,-fd.y)+head_roll,B.curve(body_fall/.82))
 			var pivot=Basis(B.xyz(fd.orthogonal(),0),tilt)*Basis(Vector3.UP,turn_to_back)
-			body.basis=body.basis.slerp(pivot,B.curve(fall/.16))
+			body.basis=body.basis.slerp(pivot,B.curve(body_fall/.16))
 		else:
 			body.basis=body.basis.slerp(final,fall)
-	shorts[k].position=B.xyz(base,lerpf(a.y-.81-drop,-.31,pelvis if back else fall)+a.lift)
+	shorts[k].position=B.xyz(base,lerpf(a.y-.81-drop,-.31,pelvis if back else fall)+a.lift+pop)
 	shorts[k].scale=Vector3.ONE
 	shorts[k].basis=Basis.from_euler(Vector3(fd.y*fall*.46,hip_yaw,-fd.x*fall*.46),EULER_ORDER_ZXY)
+	if back:
+		# The belt centre is 0.74 above the imported shorts origin.
+		var waist_turn=B.curve(u/.91)
+		var waist_axis=Basis(B.xyz(fd.orthogonal(),0),PI*.5*waist_turn)
+		var waist_yaw=lerp_angle(hip_yaw,atan2(-fd.x,-fd.y),waist_turn)
+		shorts[k].basis=waist_axis*Basis(Vector3.UP,waist_yaw)
+		var belt_y=lerpf(a.y-.07-drop,.475,pelvis)+.044*sin(PI*waist_turn)
+		shorts[k].position=B.xyz(base,belt_y)-shorts[k].basis*Vector3(0,.74,0)
 	var since=now-a.hurt
 	var fatigue=B.sat(1-a.energy/70)+.45*(1-a.hp/100)
 	var pain=1-B.curve((since-.08)/.47)
@@ -469,12 +542,19 @@ func draw(a,game,jaw):
 		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*bruise)
 		f["cut"+str(j)].visible=a.received>=7+j*2 and injury>.2
 		var foot=a.feet[j]
+		var kick=a.heel_height(j) if back else 0.0
+		var sole_turn=0.0
 		if back:
-			var release=.52 if j==a.support else .28
-			var swing=B.curve((u-release)/(.98-release))
-			var target=B.xyz(base-fd*(.74 if j else .64)+fd.orthogonal()*s*.29,.16)
+			# Compensate for accelerating torso rotation so the legs have time to extend.
+			var phase=u*(1.45-.45*u)
+			var release=.68 if j==a.support else .64
+			var swing=B.curve((phase-release)/(1-release))
+			sole_turn=B.curve((phase-.68)/.32)
+			var target=B.xyz(a.pos-fd*(.49 if j else .44)-fd.orthogonal()*s*.47,.19)
 			foot=foot.lerp(target,swing)
-			foot.y+=.08*sin(PI*swing)+a.heel_height(j)
+			foot.x-=.12*recoil
+			foot.y+=lerpf(.19,0.0,limbs_drop)+.188*sin(PI*.5*sole_turn)+kick+pop*(1-sole_turn*.65)
+			foot+=B.xyz(fd*(.22*kick+.48*pow(maxf(0,kick-.32),2)),0)
 		elif suspended:
 			var step=B.sat((rise-(.02 if j else .24))/.23)
 			foot.y*=1-B.curve(rt/.21)
@@ -485,27 +565,40 @@ func draw(a,game,jaw):
 			foot=foot.lerp(B.xyz(a.pos+stride*s,0),B.curve(step))
 			foot.y+=.09*sin(PI*step)
 		elif a.face_down:
-			foot=foot.lerp(B.xyz(base-fd*.51+fd.orthogonal()*s*.48,.13),fall)
+			foot=foot.lerp(B.xyz(base-fd*.51-fd.orthogonal()*s*.48,.13),fall)
 		if a.twist:
 			# Feet turn only half as far as the hips and swap sides mid-spin: the legs tangle.
 			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
 		if kn:
 			# Front foot planted ahead, back knee on the canvas with the toes behind.
-			var kf=B.xyz(base+d*.44+side*s*.17,0) if j else B.xyz(base-d*.52+side*s*.13,.05)
+			var kf=B.xyz(base+d*.44-side*s*.19,0) if j else B.xyz(base-d*.52-side*s*.18,.05)
 			foot=foot.lerp(kf,kn)
 		if back:
+			var out_dir=B.xyz(leg_side*s,0)
+			foot+=out_dir*maxf(0,.155-(foot-B.xyz(base,0)).dot(out_dir))
 			foot.x=clampf(foot.x,-4.32,4.32)
 			foot.z=clampf(foot.z,-2.23,2.23)
 		boots[j].position=foot
 		boots[j].rotation=Vector3(-a.feet[j].y*1.3-(0.0 if j else .9*kn),face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
-		if back: boots[j].rotation.x-=a.heel_height(j)*1.6
-		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift)
+		if back:
+			var heading=lerp_angle(face-.22+.27*s,atan2(-fd.x,-fd.y)+.11*s,sole_turn)
+			var pitch=lerpf(-a.feet[j].y*1.3-.9*kn*(1-j),-PI*.5,sole_turn)-kick*.36
+			boots[j].basis=Basis(Vector3.UP,heading)*Basis(Vector3.RIGHT,pitch)
+		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift+pop)
+		if back:
+			hip=hip.lerp(B.xyz(base-fd*.19+leg_side*s*.215,.32),B.curve(u/.73))
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
-		if back: knee+=B.xyz(-fd*.17,.21)*sin(PI*B.sat(u/.94))+B.xyz(fd*.32,.43)*a.heel_height(j)
+		if back:
+			# Let the knee rotate from forward to up as the heel rolls onto the mat.
+			var bend_axis=B.xyz(-fd*cos(sole_turn*PI*.5),sin(sole_turn*PI*.5))
+			var fold=.29*(1-sole_turn)+.22*sin(PI*sole_turn)
+			knee=hip.lerp(ankle,.53)+bend_axis*fold+Vector3.UP*.028*(1-sole_turn)
+			knee+=B.xyz(fd*.26,.56)*kick
 		if suspended: knee+=B.xyz(-fd*.21,.045)*slump
-		if kn: knee=knee.lerp(B.xyz(base+d*.47+side*s*.19,.52) if j else B.xyz(base-d*.03+side*s*.17,.09),kn)
+		if kn: knee=knee.lerp(B.xyz(base+d*.47-side*s*.19,.52) if j else B.xyz(base-d*.03-side*s*.17,.09),kn)
 		deform(legs[j],hip,hip.lerp(knee,.38),knee,ankle)
+		loose_shoe(a,j)
 		var active=mini(a.attack,1)==j
 		var up=B.sat(a.wind*.75+a.ext) if active and hook else 0.0
 		var shoulder=B.xyz(base+side*s*.418*cos(turn)+d*(a.bend*.48+turn*s*.418+.3*kn)+Vector2(sin(slip.x),sin(slip.y))*.56+rn*.3,a.y+.56+(.19*a.ext if active else 0.0)+up*.16-drop*1.1)
@@ -517,15 +610,20 @@ func draw(a,game,jaw):
 			shoulder=shoulder.lerp(body.position+body.basis*Vector3(-.4*s,.55,0),B.curve(u/.24))
 		if suspended:
 			shoulder=shoulder.lerp(B.xyz(base+fd.orthogonal()*s*.4-fd*.16*bow,1.4-.26*slump),brace)
-		shoulder.y+=a.lift
+		shoulder.y+=a.lift+pop*.72
 		var arm_spread=.82 if a.face_down else .66
 		var end=base+fd*fall*(.32 if j else 1.04)+fd.orthogonal()*s*fall*arm_spread
 		var glove=a.fists[j].lerp(B.xyz(end.clamp(Vector2(-4.37,-2.32),Vector2(4.37,2.32)),.231),fall)
 		if back:
-			var release=B.curve((u-.08*j)/(.92-.08*j))
+			var release=B.drive_curve((u-.68-.025*j)/(.32-.025*j))
+			end=base+fd*(.37 if j else .86)-leg_side*s*(1.12 if j else 1.06)
 			glove=a.fists[j].lerp(B.xyz(end,.27),release)
-			glove+=B.xyz(fd.orthogonal()*s*.29,.27)*catch_arm
-			glove.y+=release*(.13+.09*j)*(1-B.curve(age/(.11+.045*j)))
+			var hands_forward=B.xyz(base+d*.53+side*(.035 if j else -.035),1.08)
+			glove=glove.lerp(hands_forward,brace_hands)
+			glove+=B.xyz(-leg_side*s*.2,.27)*catch_arm
+			glove.y+=release*(.13+.09*j)*(1-B.curve(age/(.11+.045*j)))+pop*.5
+			if a.landed:
+				glove.y+=.55*a.heel_height(j)
 			glove.x=clampf(glove.x,-4.37,4.37)
 			glove.z=clampf(glove.z,-2.28,2.28)
 		var drape=0.0
@@ -571,6 +669,7 @@ func draw(a,game,jaw):
 		if active and upper: pole=pole.lerp(B.xyz(-d*.27,-1),B.sat(a.wind+a.ext))
 		pole= pole.slide(axis).normalized()
 		var elbow=shoulder.lerp(wrist,.49)+pole*sqrt(maxf(.003,.506*.506-shoulder.distance_squared_to(wrist)*.25))*(1-fall)
+		if back: elbow=elbow.lerp(shoulder.lerp(wrist,.43),brace_hands*.72)
 		if j==1 and a.hook_level>0 and not suspended:
 			# Keep the rear forearm horizontal through contact, then release the elbow.
 			var level=a.hook_level*(1-maxf(kn,fall))
@@ -579,6 +678,9 @@ func draw(a,game,jaw):
 			var offset=trailing.normalized()*clampf(trailing.length(),.46,.74)
 			var raised=B.joint_limit(glove+B.xyz(offset,0),.19)
 			elbow=elbow.lerp(raised,level)
+		if back:
+			elbow=elbow.lerp(B.xyz(base+fd*(.39 if j else .71)-leg_side*s*.75,.195),B.curve((u-.46)/.54))
+			elbow=B.joint_limit(elbow,.18)
 		elbow.y=maxf(ground+.126,elbow.y)
 		if suspended: elbow=elbow.lerp(hook_point,drape)
 		if game.phase=="break" or (game.phase=="pause" and game.prior=="break"):
