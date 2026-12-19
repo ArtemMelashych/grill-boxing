@@ -5,7 +5,7 @@ const Profile=preload("res://profile.gd")
 const DT=Boxer.DT
 signal event(kind,boxer,strong)
 signal changed
-var roster=[Profile.original(0),Profile.original(1),Profile.original(2)]
+var roster=[Profile.original(0),Profile.original(1),Profile.original(2),Profile.original(3)]
 var picks=[0,0]
 var pair=[]
 var phase="intro"

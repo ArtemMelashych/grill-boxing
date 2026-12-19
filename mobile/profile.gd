@@ -23,8 +23,12 @@ class_name BoxerProfile
 
 static func original(index):
 	var p = new()
-	p.title = ["Сосиска","Огурец","Кабачок"][index]
+	p.title = ["Сосиска","Огурец","Кабачок","Шаурма"][index]
 	p.model_index = index
-	p.voice = ["sausage","pickle","squash"][index]
-	p.voice_pitch = [1.64,1.84,1.49][index]
+	p.voice = ["sausage","pickle","squash","shawarma"][index]
+	p.voice_pitch = [1.64,1.84,1.49,1.3][index]
+	# Shawarma: a heavy-handed champ, a little slower on his feet.
+	if index==3:
+		p.power=1.08
+		p.mobility=.95
 	return p

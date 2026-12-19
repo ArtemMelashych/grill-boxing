@@ -12,7 +12,8 @@ extends SceneTree
 # best run for avg GPU; a worst-frame stall that repeats at the same moment is real.
 const BUDGET_FIGHT_MS=5.6
 const BUDGET_MENU_MS=4.6
-const BUDGET_DRAWS=260
+# The shawarma (body, filling, flying bits) adds about 20 calls over the other fighters.
+const BUDGET_DRAWS=280
 const BUDGET_WORST_FRAME_MS=24.0
 
 var app

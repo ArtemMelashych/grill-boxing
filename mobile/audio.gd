@@ -147,6 +147,8 @@ func jaw(id):
 
 func _process(dt):
 	if pending and game.phase in ["intro","end","pause"]: warm()
+	# Started before the menu finished decoding: one small clip per frame, never a burst.
+	elif pending and Engine.get_process_frames()%2==0: take(pending.pop_back())
 	if paused or not on: return
 	if game.phase!="intro" and not crowd.playing: crowd.play()
 	crowd.volume_db=linear_to_db((.039+game.cheer*.176)*(.4 if announcer.playing else 1.0))

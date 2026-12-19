@@ -113,10 +113,70 @@ static func upgrade_glove(g):
 	mat.set_shader_parameter("forward",1.0)
 	shell.material_override=mat
 
+# Shawarma (model 3): body and filling come from shawarma.glb (built in Blender by
+# shawarma/shawarma.py); the face, shorts and limb skin are copies of the sausage's, so
+# eyes, bruises, swelling and cuts work the same. Its face sits higher, as in the concept.
+const SHAWARMA=preload("res://shawarma.glb")
+const FACE_LIFT=.25
+const LAVASH=Color(.98,.84,.6)
+var filling
+var filling_rest:=Transform3D()
+var filling_swing:=Vector3.ZERO
+var filling_vel:=Vector3.ZERO
+var last_head:=Vector3.ZERO
+# Bits of filling that fly out of the top on a clean hit: a fixed pool, reused in turn.
+var crumbs=[]
+var crumb_next=0
+var floor_y=0.0
+
+func rename_tag(node,old,new):
+	node.name=String(node.name).replace(old,new)
+	for c in node.get_children(): rename_tag(c,old,new)
+
+func add_shawarma(pack,i):
+	var tag="P%dK3"%i
+	var sausage=pack.find_child("P%dK0"%i,true,false)
+	var body=Node3D.new()
+	body.name=tag
+	sausage.get_parent().add_child(body)
+	var model=SHAWARMA.instantiate()
+	body.add_child(model)
+	for m in model.find_children("*","MeshInstance3D",true,false):
+		for s in m.mesh.get_surface_count():
+			var mat=m.mesh.surface_get_material(s)
+			# The lavash and meat carry their colours as vertex colours.
+			if mat is BaseMaterial3D and m.mesh.surface_get_arrays(s)[Mesh.ARRAY_COLOR]:
+				mat.vertex_color_use_as_albedo=true
+	filling=model.find_child("Filling",true,false)
+	filling_rest=filling.transform
+	var sources=model.find_child("Crumbs",true,false).get_children()
+	for n in 12:
+		var bit=sources[(n*7)%sources.size()].duplicate()
+		bit.visible=false
+		pack.add_child(bit)
+		crumbs.append({node=bit,vel=Vector3.ZERO,spin=Vector3.ZERO,life=0.0,size=1.0})
+	var face=sausage.find_child("FaceP%dK0"%i,true,false).duplicate()
+	rename_tag(face,"P%dK0"%i,tag)
+	face.position.y+=FACE_LIFT
+	# Lavash-coloured nose instead of the sausage's.
+	var dough=StandardMaterial3D.new()
+	dough.albedo_color=Color(.93,.76,.5)
+	dough.roughness=.7
+	for m in face.find_child("noseP%dK3"%i,true,false).find_children("*","MeshInstance3D",true,false): m.material_override=dough
+	body.add_child(face)
+	# No headband ribbon on the shawarma; the draw code still animates one.
+	var ribbon=Node3D.new()
+	ribbon.name="Ribbon"+tag
+	body.add_child(ribbon)
+	var trunks=pack.find_child("ShortsP%dK0"%i,true,false).duplicate()
+	rename_tag(trunks,"P%dK0"%i,tag)
+	pack.find_child("ShortsP%dK0"%i,true,false).get_parent().add_child(trunks)
+
 func _init(pack,i,geo):
 	id=i
 	scene=pack
-	for k in 3:
+	add_shawarma(pack,i)
+	for k in 4:
 		var tag="P%dK%d"%[i,k]
 		var body=pack.find_child(tag,true,false)
 		bodies.append(body)
@@ -126,13 +186,13 @@ func _init(pack,i,geo):
 			parts[key]=body.find_child(key+tag,true,false)
 		upgrade(parts)
 		faces.append(parts)
-		var skin=pack.find_child("Skin"+str(k),true,false)
+		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
 		var base=skin.get_child(0).mesh.surface_get_material(0)
 		var mat=ShaderMaterial.new()
 		mat.shader=preload("res://limb.gdshader")
-		mat.set_shader_parameter("skin",base.albedo_texture)
-		mat.set_shader_parameter("tint",base.albedo_color)
+		mat.set_shader_parameter("skin",preload("res://shawarma_limb.png") if k==3 else base.albedo_texture)
+		mat.set_shader_parameter("tint",Color.WHITE if k==3 else base.albedo_color)
 		skins.append(mat)
 	for j in 2:
 		boots.append(pack.find_child("Boot%d%d"%[i,j],true,false))
@@ -154,10 +214,12 @@ func _init(pack,i,geo):
 # face details and boots stay out (the blob shadow covers the feet).
 func shadow_casters():
 	var parts=[]
-	for k in 3:
+	for k in 4:
 		parts+=bodies[k].get_children()
 		parts.append(shorts[k])
 		parts+=shorts[k].find_children("*","GeometryInstance3D",true,false)
+	# Shawarma: the wrap casts a shadow; the filling and loose bits are too small to bother.
+	parts.append(bodies[3].find_child("BodyMesh",true,false))
 	for g in gloves:
 		parts.append(g)
 		parts+=g.find_children("*","GeometryInstance3D",true,false)
@@ -173,7 +235,7 @@ func select(data):
 	if data.model:
 		custom=Actor.new()
 		custom.setup(scene,data)
-	for k in 3:
+	for k in 4:
 		bodies[k].visible=not custom and k==data.model_index
 		shorts[k].visible=bodies[k].visible
 	for part in arms+legs+boots+gloves: part.visible=not custom
@@ -187,6 +249,58 @@ func deform(node,start,root,joint,tip):
 	node.set_instance_shader_parameter("root",root)
 	node.set_instance_shader_parameter("joint",joint)
 	node.set_instance_shader_parameter("tip",tip)
+
+# The filling sways like hair: a spring pulled by the head's acceleration, so walking
+# bobs it, slips swing it and a clean hit throws it back.
+func swing_filling(a,body,game):
+	var dt=1.0/60
+	var top=body.global_transform*Vector3(0,1.9,0)
+	var accel=(top-last_head)/dt
+	last_head=top
+	if accel.length()>40: accel=Vector3.ZERO  # teleports, resets
+	var local=body.global_transform.basis.inverse()*accel
+	filling_vel+=(-local*.02-filling_swing*120.0-filling_vel*9.0)*dt
+	if a.hit>.16: filling_vel+=Vector3(0,0,-1.6)
+	filling_swing+=filling_vel*dt
+	floor_y=shadow.global_position.y
+	fly_crumbs(dt)
+	filling_swing=filling_swing.limit_length(.35)
+	filling.transform=filling_rest*Transform3D(Basis.from_euler(Vector3(filling_swing.z,0,-filling_swing.x)),Vector3(0,maxf(-.03,filling_swing.y*.2),0))
+
+# A clean hit knocks a handful of filling out of the top of the head.
+func spill(strong,away):
+	if not filling or not filling.is_visible_in_tree(): return
+	var top=filling.global_transform.origin+Vector3(0,.12,0)
+	for n in (5 if strong else 3):
+		var c=crumbs[crumb_next]
+		crumb_next=(crumb_next+1)%crumbs.size()
+		var side=Vector3(randf_range(-1,1),0,randf_range(-1,1))*.15
+		c.node.global_position=top+side
+		c.node.rotation=Vector3(randf()*TAU,randf()*TAU,randf()*TAU)
+		c.vel=away*randf_range(1.0,2.4 if strong else 1.5)+side*6+Vector3(0,randf_range(1.6,2.9),0)
+		c.spin=Vector3(randf_range(-14,14),randf_range(-14,14),randf_range(-14,14))
+		c.size=randf_range(.85,1.15)
+		c.node.scale=Vector3.ONE*c.size
+		c.life=1.0
+		c.node.visible=true
+
+func fly_crumbs(dt):
+	for c in crumbs:
+		if c.life<=0: continue
+		c.life-=dt
+		var p=c.node.global_position
+		if p.y>floor_y+.03:
+			c.vel.y-=9.8*dt
+			p+=c.vel*dt
+			c.node.rotation+=c.spin*dt
+			if p.y<=floor_y+.03:
+				p.y=floor_y+.03
+				c.vel=Vector3.ZERO
+				c.spin=Vector3.ZERO
+			c.node.global_position=p
+		# Lies on the canvas a moment, then shrinks away.
+		c.node.scale=Vector3.ONE*c.size*clampf(c.life/.35,0,1)
+		if c.life<=0: c.node.visible=false
 
 # Turn a point around the vertical axis through the fighter.
 static func spun(p,base,angle):
@@ -250,6 +364,7 @@ func draw(a,game,jaw):
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
 	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-1)
+	elif k==3: swing_filling(a,body,game)
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
 		f.Ribbon.rotation.y=.24*sin(now*6)+.22*a.vel.dot(d.orthogonal())

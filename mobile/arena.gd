@@ -193,6 +193,7 @@ func resize():
 
 func fx(kind,b,strong):
 	if kind!="hit": return
+	if b.profile.model_index==3: dolls[b.id].spill(strong,-B.xyz(b.dir,0))
 	for i in (10 if low else (42 if strong else 16)):
 		cursor=(cursor+1)%drops.size()
 		var q=drops[cursor]

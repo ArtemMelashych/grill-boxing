@@ -138,12 +138,22 @@ func _draw():
 			game.phase="count"
 			game.pop="3"
 			draw_frame()
+			warm_glyphs()
 			game.phase="intro"
 			game.pop=""
 			buttons.clear()
 			queue_redraw()
 			return
 	draw_frame()
+
+# Every glyph the fight and result screens can show, at every size and outline they use,
+# drawn once off-screen: rasterising a new glyph mid-fight costs a frame on phones.
+func warm_glyphs():
+	var abc="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?:.,-–«»/%•II "
+	for s in [[78,12],[45,12],[24,7],[16,6]]: txt(abc,-9000,-9000,s[0],GOLD,true,s[1])
+	for s in [17,18,43,46,26,29,23,30,15,51,66]:
+		txt(abc,-9000,-9000,s,GOLD)
+		txt(abc,-9000,-9000,s,GOLD,false)
 
 func draw_frame():
 	buttons.clear()
