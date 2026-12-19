@@ -1,7 +1,7 @@
 let commentaryOn=true,announcer=null,nextCall=0,lastAction=0,lastWord=0;
 const lastClip={},clips=new Map();
 let fighterVoice=null;
-const bags={},cursing=["sausage","pickle","squash","potato"];
+const bags={},cursing=["sausage","pickle","squash"];
 function stopVoice(){
  if(!fighterVoice)return;
  fighterVoice.gain.gain.setTargetAtTime(.0001,audio.currentTime,.009);
@@ -21,7 +21,7 @@ function protest(b){
  }
  const node=audio.createBufferSource(),gain=audio.createGain(),pan=audio.createStereoPanner();
  node.buffer=clip(key,lastClip[key]=bag.pop());
- node.playbackRate.value=[1.64,1.84,1.49,1.71][types[b.i]]*(b.i?.975:1.025)*(.98+Math.random()*.04);
+ node.playbackRate.value=[1.64,1.84,1.49][types[b.i]]*(b.i?.975:1.025)*(.98+Math.random()*.04);
  pan.pan.value=sat(b.x*.16,-.65,.65);
  gain.gain.value=1.2;node.connect(gain).connect(pan).connect(master);
  const start=audio.currentTime+.14,until=start+node.buffer.duration/node.playbackRate.value;
@@ -69,7 +69,7 @@ function commentaryEvent(type,b,hard){
  if(type==='block')return callFight(b.broken?'broken':hard?'parry':'block');
  const a=pair[1-b.i];
  const key=b.hp<21?'hurt':a.combo>=2?'combo':Math.abs(b.x)>3.84||Math.abs(b.z)>1.8?'rope':
-  types[a.i]!==3&&(a.i+b.received)%3===1?'hero'+types[a.i]:hard?'power':'jab';
+  (a.i+b.received)%3===1?'hero'+types[a.i]:hard?'power':'jab';
  callFight(key,hard&&fighterVoice?.boxer===b,.24)
 }
 function toggleCommentary(){

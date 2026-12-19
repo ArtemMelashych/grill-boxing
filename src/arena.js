@@ -167,8 +167,7 @@ function boxer(i){
  const nose=group(head,0,1.02,.445),noses=[
   ell(nose,skin,0,0,.018,.078,.066,.07),
   ell(nose,0x3f7a1d,0,0,.025,.07,.082,.07),
-  ell(nose,mat(0xea0918,0,90),0,.006,.083,.116,.106,.112),
-  ell(nose,0xb27436,0,-.002,.02,.107,.081,.084)];
+  ell(nose,mat(0xea0918,0,90),0,.006,.083,.116,.106,.112)];
  ell(noses[2],0xffeee6,-.27,.4,.85,.19,.14,.07);
  noses.forEach((n,j)=>n.visible=!j);nose.position.z=.43;
  const bruises=[],cuts=[];
@@ -224,8 +223,6 @@ function boxer(i){
   mesh(stars,new T.ExtrudeGeometry(shape,{depth:.02,bevelEnabled:false}),gold,.49*Math.cos(j*PI/2),.069*Math.sin(j*PI/2),.49*Math.sin(j*PI/2))
  }
  const choice=variants(body,casing,cap);
- choice.potato=makePotato(body,shorts,i);choice.options.push(choice.potato.obj);
- choice.headband=headband;choice.patch=patch;
  for(const surface of [skin,limb,gloves[i],silk[i],bandmat,greens[1],greens[2]]){
   if(surface.userData.rim)continue;
   surface.userData.rim=true;
@@ -258,9 +255,7 @@ function drawFighter(a,now,dt){
  const hook=a.attack?.hand===1,upper=a.attack?.hand===2;
  const turn=hook?.65*a.ext-.37*a.wind:upper?.37*a.ext-.24*a.wind:-.25*a.ext+.055*a.wind;
  const angle=face-a.dx*(intro?.89:.48)+.062*a.gait*Math.sin(a.walk)+a.tilt+turn;
- const spud=types[a.i]===3;
- const hipYaw=face-(spud?.23:.68)+turn*.55+.08*a.gait*Math.sin(a.walk+.6);
- if(spud)m.potato.belly.scale.y=.487+.015*Math.sin(now*5)+a.hit*.11;
+ const hipYaw=face-.68+turn*.55+.08*a.gait*Math.sin(a.walk+.6);
  const root=V(a.x,lerp(a.y,.454,fall)+lift,a.z);
  const sideways=-(flight?.fx||0)*fall,depthFall=(flight?.fz||0)*fall;
  const lean=a.bend*(1-fall);
@@ -340,9 +335,9 @@ function drawFighter(a,now,dt){
   const hip=V(a.x+.205*s*Math.cos(hipYaw),a.y-.106-.37*fall+lift,a.z-.205*s*Math.sin(hipYaw));
   const ankle=foot.clone().add(V(0,.255,-.035).applyQuaternion(leg.shoe.quaternion));
   const knee=hip.clone().lerp(ankle,.53).add(V(a.dx*.115*(1-fall),.028,a.dz*.115*(1-fall)));
-  leg.skin.deform(hip,hip.clone().lerp(knee,.38),knee,ankle,spud?1.08:1);
+  leg.skin.deform(hip,hip.clone().lerp(knee,.38),knee,ankle,1);
   const arm=m.arms[j],p=a.fists[j],active=!!a.attack&&Number(a.attack.hand!==0)===j;
-  const width=spud?.538:.418;
+  const width=.418;
   const liftArm=active&&hook?sat(a.wind*.75+a.ext):0;
   const twist=turn*s*width;
   const shoulder=V(a.x-a.dz*s*width*Math.cos(turn)+a.dx*(a.bend*.48+twist),a.y+.56+(active?.19*a.ext:0)+liftArm*.16,a.z+a.dx*s*width*Math.cos(turn)+a.dz*(a.bend*.48+twist));
@@ -370,8 +365,7 @@ function drawFighter(a,now,dt){
   const base=shoulder.clone().lerp(inside,.44);
   const joint=shoulder.clone().lerp(inside,-.105);
   const cuff=glove.clone().addScaledVector(aim,-.17);
-  arm.skin.deform(base,joint,center,cuff,spud?1.16:1);
-  if(spud)moveTuft(m,j,a,shoulder,center,dt);
+  arm.skin.deform(base,joint,center,cuff,1);
   arm.mitt.quaternion.setFromUnitVectors(V(0,0,1),aim);
   arm.mitt.rotateZ(s*.54+(active&&upper?-1.42*a.ext:liftArm*.62));arm.mitt.scale.setScalar(1.09+(active?a.ext*.05:0))
  }

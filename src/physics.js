@@ -129,18 +129,17 @@ function pose(a,time){
  const dodge=ease(a.guard)*.322;
  const reach=.068+ext*(h?.228:.148)-wind*.117-a.lean-dodge;
  a.y=.81+flex;a.bend=reach;a.ext=ext;a.wind=wind;
- const drop=a.drop||0;
  const sx=Math.sin(a.slipX||0),sz=Math.sin(a.slipZ||0),sink=1.16*(2-Math.cos(a.slipX||0)-Math.cos(a.slipZ||0));
- a.head=point(a.x+a.dx*reach+1.16*sx,1.97+flex-.41*reach*reach-drop-sink,a.z+a.dz*reach+1.16*sz);
+ a.head=point(a.x+a.dx*reach+1.16*sx,1.97+flex-.41*reach*reach-sink,a.z+a.dz*reach+1.16*sz);
  a.fists=[0,1].map(i=>{
   const side=i?1:-1,active=a.attack&&Number(h!==0)===i;
   const e=active?ext:0;
   let front=.555-.14*side*(1-a.guard)+.025*a.guard-dodge*.81+(active?-wind*.149:0)-a.lean*.69;
   let cross=side*(.418-.224*a.guard)+.038*Math.sin(time*4+a.i);
-  const height=1.54-.121*side*(1-a.guard)+flex+.51*a.guard+.024*Math.cos(time*7+i)-drop;
+  const height=1.54-.121*side*(1-a.guard)+flex+.51*a.guard+.024*Math.cos(time*7+i);
   let y=height;
   if(active){
-   const target=2.015-(a.aimDrop||0);
+   const target=2.015;
    if(hook){
     // Swing the bent arm out and around, then bring the glove across the cheek.
     const arc=Math.sin(PI*e)*(1-ease((t-(a.attack.contact??def.land))/.135));
@@ -153,7 +152,7 @@ function pose(a,time){
     y=lerp(height-.23*wind,target+.22,e*e)-.16*Math.sin(PI*e)
    }else{
     front=lerp(.695,def.range,e);cross=lerp(-.418,0,e);
-    y=lerp(1.661-drop,target,e)
+    y=lerp(1.661,target,e)
    }
   }
   return point(a.x+front*a.dx-cross*a.dz+.9*sx,y-.75*sink,a.z+front*a.dz+cross*a.dx+.9*sz)

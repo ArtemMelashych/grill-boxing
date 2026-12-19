@@ -7,11 +7,10 @@ ui.forEach((v,i)=>{
   pad.innerHTML+='<div>'+keys.map(k=>'<kbd>'+k+'</kbd>').join('')+'<label>'+action+'</label></div>';
  $('footer').appendChild(pad)
 });
-const roster=['Сосиска','Огурец','Кабачок','Силя'];
+const roster=['Сосиска','Огурец','Кабачок'];
 function choose(i,k){
  if(phase!=='intro'&&phase!=='end')return;
  selectModel(i,k);labels[i]=k?roster[k].toUpperCase():i?'КЕТЧУП':'ГОРЧИЦА';
- pair[i].drop=pair[1-i].aimDrop=k===3?.244:0;
  ui[i].querySelector('.name').lastChild.textContent=labels[i];
  ui[i].querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===k));
 }
@@ -50,7 +49,7 @@ function note(freq,end,duration,vol,delay=0,pan=0){
 function gruntVoice(b,hard,pan){
  if(!audio||!soundOn)return;
  const t=audio.currentTime+.035,d=b.hp===0?.73:hard?.42:.28;
- const pitch=[261,313,226,284][types[b.i]]*(b.i?.96:1.04)*(.94+Math.random()*.12);
+ const pitch=[261,313,226][types[b.i]]*(b.i?.96:1.04)*(.94+Math.random()*.12);
  const voice=audio.createBufferSource(),length=Math.ceil(audio.sampleRate*d);
  const buffer=audio.createBuffer(1,length,audio.sampleRate),samples=buffer.getChannelData(0);
  let cycle=0;
@@ -88,7 +87,7 @@ function menu(tag,title,desc,btn){
 }
 function restore(recover=false){
  pair=[0,1].map(i=>fighter(i,recover?pair[i]:null));held.clear();
- pair.forEach(a=>{a.drop=types[a.i]===3?.244:0;a.aimDrop=types[1-a.i]===3?.244:0;pose(a,now)});remaining=60;roundTime=0;freeze=0;shake=0;notice=0;pop.textContent='';status.textContent='';loser=-1;
+ pair.forEach(a=>pose(a,now));remaining=60;roundTime=0;freeze=0;shake=0;notice=0;pop.textContent='';status.textContent='';loser=-1;
  for(const {m} of drops)scene.remove(m);drops.length=0
 }
 function countdown(){

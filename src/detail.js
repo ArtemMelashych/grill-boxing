@@ -53,16 +53,13 @@ function variants(body,casing,cap){
 }
 function selectModel(i,k){
  const m=dolls[i];types[i]=k;m.casing.visible=k===0;m.options.forEach((v,j)=>v.visible=j===k);
- m.ribbon.visible=k!==1&&k!==3;
- m.potato.tag.visible=k===3;m.patch.visible=m.headband.visible=k!==3;
- m.body.scale.y=k===3?.79:1;
- m.shorts.scale.set(k===3?1.19:1,1,k===3?1.19:1);
+ m.ribbon.visible=k!==1;
  for(const part of m.trunks)part.material=k?silk[i]:m.knit;
  m.mouth.position.z=k===2?.478:.449;
- m.noses.forEach((n,j)=>n.visible=j===k);m.nose.position.z=k===2?.445:k===3?.444:k===1?.47:.43;m.noseY=k===1?1.085:1.02;
+ m.noses.forEach((n,j)=>n.visible=j===k);m.nose.position.z=k===2?.445:k===1?.47:.43;m.noseY=k===1?1.085:1.02;
  for(const mark of m.bruises)mark.position.z=k===2?.424:.41;
  for(const cut of m.cuts)cut.position.z=k===2?.49:.457;
- for(const part of [...m.arms,...m.feet])part.skin.surface(k===3?m.potato.peel:k?vegetable(k):limb)
+ for(const part of [...m.arms,...m.feet])part.skin.surface(k?vegetable(k):limb)
 }
 function ringPrint(){
  const cv=document.createElement('canvas');cv.width=2048;cv.height=1162;
