@@ -283,6 +283,8 @@ func update(game,dt,sound):
 			var margin=B.LIMIT[r.axis]-r.s*p.pos[r.axis]
 			if p.over and (margin<-.46 or p.lift>1.3): continue
 			var force=B.sat(1-margin/.21)*(.105+.11*B.sat(p.hit*6))
+			# Someone hanging on this rope pulls it out and down.
+			if p.hang_w>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.24*p.hang_w)
 			if force>load_force:
 				load_force=force
 				r.at=p.pos.y if r.axis==0 else -p.pos.x

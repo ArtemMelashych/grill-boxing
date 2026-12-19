@@ -24,6 +24,16 @@ var winner=-1
 var knockout=false
 var tick_id=0
 var last_action=0.0
+# Knockdown count: who is down, the count so far, the get-up bar (player) or the moment
+# the bot will rise, and the rise animation.
+var downed=-1
+var count_t=0.0
+var counted=0
+var fill=0.0
+var rise_at=-1
+var rising=false
+var pop_until=0.0
+var rng=RandomNumberGenerator.new()
 
 func _init():
 	reset()
@@ -54,6 +64,8 @@ func reset(recover=false):
 	status=""
 	pop=""
 	knockout=false
+	downed=-1
+	pop_until=0.0
 
 func begin(recover=false):
 	if phase=="pause":
@@ -74,7 +86,7 @@ func begin(recover=false):
 
 func pause():
 	if phase=="pause": begin()
-	elif phase in ["count","fight","break","ko"]:
+	elif phase in ["count","fight","break","ko","down"]:
 		prior=phase
 		phase="pause"
 		changed.emit()
@@ -104,8 +116,9 @@ func notify(kind,b,strong):
 			freeze=.082 if strong else .047
 			cheer=1.0
 			status="ХУК СБОКУ" if b.flank else ["ЛЕВЫЙ ПРЯМОЙ","ПРАВЫЙ ХУК","АППЕРКОТ"][b.strike]
-			var combo=pair[1-b.id].combo
-			if combo>1: status+="  × "+str(combo)
+			var a=pair[1-b.id]
+			if a.combo_name: status=a.combo_name+"!"
+			if a.combo>1: status+="   КОМБО ×"+str(a.combo)
 			notice=.59
 			last_action=now
 		"clear":
@@ -115,6 +128,85 @@ func notify(kind,b,strong):
 			shake=.019*absf(b.vertical) if strong else .136
 			cheer=1.65
 	event.emit(kind,b,strong)
+
+# The player taps to get up: each tap fills the bar, which slowly drains.
+func mash(i):
+	if phase!="down" or downed!=i or rising or count_t<.5: return
+	fill=minf(1,fill+[.085,.062][mini(pair[i].knockdowns,2)-1])
+
+func start_down(b):
+	phase="down"
+	downed=b.id
+	count_t=0.0
+	counted=0
+	fill=0.0
+	rising=false
+	pop="НОКДАУН!"
+	status=""
+	cheer=1.5
+	freeze=.124
+	# The bot gets up from the first knockdown, and from the second most of the time.
+	rise_at=-1
+	if b.id==1:
+		if b.knockdowns==1: rise_at=rng.randi_range(4,7)
+		elif rng.randf()<.6: rise_at=rng.randi_range(6,9)
+	changed.emit()
+	event.emit("knockdown",b,true)
+
+func knocked(dt):
+	var b=pair[downed]
+	var a=pair[1-downed]
+	count_t+=dt
+	b.attack=-1
+	b.guard=0
+	b.hang=0
+	b.vel=b.vel.move_toward(Vector2.ZERO,dt*4)
+	b.pos+=b.vel*dt
+	b.pos=b.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
+	b.kneel=move_toward(b.kneel,0.0 if rising else 1.0,dt*(1.4 if rising else 2.2))
+	b.pose(now,a.profile.head_height)
+	# The other fighter backs off to a neutral spot while the count runs.
+	var away=(a.pos-b.pos).normalized() if a.pos!=b.pos else a.dir*-1
+	var spot=(b.pos+away*2.7).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
+	var go=(spot-a.pos)
+	a.advance(b,{move=go.normalized()*minf(1,go.length()*2)*.7,hand=-1,block=false},now,notify)
+	a.footwork(notify)
+	a.pose(now,b.profile.head_height)
+	if rising:
+		if b.kneel<=0:
+			b.get_up()
+			phase="fight"
+			downed=-1
+			pop="БОЙ!"
+			pop_until=now+.8
+			changed.emit()
+			event.emit("gong",null,false)
+		return
+	var n=floori((count_t-.9)/1.0)+1
+	if n>counted and n>=1:
+		counted=n
+		pop=str(n)
+		event.emit("beep",null,false)
+		if n>=10:
+			# Counted out.
+			b.floored=false
+			b.launch(b.fall_dir,0,0)
+			b.vel*=.3
+			phase="ko"
+			downed=-1
+			wait=0.0
+			pop="НОКАУТ!"
+			cheer=1.5
+			changed.emit()
+			event.emit("ko",null,true)
+			return
+	if (b.id==0 and fill>=1) or (b.id==1 and rise_at>0 and counted>=rise_at):
+		rising=true
+		pop="ВСТАЁТ!"
+		cheer=1.2
+		event.emit("rise",b,true)
+		return
+	fill=maxf(0,fill-dt*.1)
 
 func constrain():
 	var a=pair[0]
@@ -178,8 +270,12 @@ func tick(inputs):
 			elif ceili(wait)!=prev:
 				pop=str(ceili(wait))
 				event.emit("beep",null,false)
+		"down":
+			knocked(DT)
+			for i in 2:
+				if inputs[i].hand>=0: mash(i)
 		"fight":
-			if remaining<59.37: pop=""
+			if remaining<59.37 and now>pop_until: pop=""
 			remaining=maxf(0,remaining-DT)
 			notice-=DT
 			if notice<=0: status=""
@@ -188,7 +284,9 @@ func tick(inputs):
 			if remaining>12 and now-last_action>9:
 				last_action=now
 				event.emit("idle",null,false)
-			if pair[0].hp<=0 or pair[1].hp<=0:
+			var floored=pair[0] if pair[0].floored else (pair[1] if pair[1].floored else null)
+			if floored: start_down(floored)
+			elif pair[0].hp<=0 or pair[1].hp<=0:
 				phase="ko"
 				wait=0.0
 				pop="НОКАУТ!"

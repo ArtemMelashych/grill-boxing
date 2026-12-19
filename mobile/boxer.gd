@@ -13,6 +13,23 @@ const POWER = [8.7,14.8,16.5]
 const DAZE = .95
 # The first part of the stagger: forced steps back, no punching.
 const DAZE_BACK = .6
+# Pinned on the ropes by a clean hit: hangs on them by the arms, then pushes off.
+const HANG = 1.05
+const HANG_REST = 1.7
+const RIG_HEIGHT = 1.306  # third rope, where the arms drape
+# Named combinations: the last hands of a chain of clean hits (0 jab, 1 hook, 2 uppercut).
+const COMBOS = {
+	"0,1,2":"ДЖЕБ · ХУК · АППЕРКОТ",
+	"0,0,1":"ТРОЙКА",
+	"1,1,2":"ДВА ХУКА + АППЕРКОТ",
+	"0,1":"ДВОЙКА",
+	"1,2":"ХУК · АППЕРКОТ",
+	"0,2":"ДЖЕБ · АППЕРКОТ",
+	"0,0":"ДВОЙНОЙ ДЖЕБ",
+}
+const CHAIN_GAP = 1.13
+# Health given back on getting up from the first and the second knockdown.
+const RISE_HP = [40.0,25.0]
 
 var profile
 var id:int
@@ -76,6 +93,17 @@ var launch_dir := Vector2.ZERO
 var spin := 1
 # Knockout by a hook: one full turn on the spot before going down (radians, signed).
 var twist := 0.0
+var hang := 0.0
+var hang_w := 0.0
+var hang_cool := 0.0
+var rope_n := Vector2.ZERO
+# Knockdown: on one knee while the count runs. kneel animates 0..1.
+var floored := false
+var kneel := 0.0
+var knockdowns := 0
+var chain := []
+var combo_name := ""
+var combo_bonus := 1.0
 
 static func sat(x):
 	return clampf(x,0,1)
@@ -109,6 +137,13 @@ func advance(b,input,now,emit):
 	daze=maxf(0,daze-DT)
 	var backing=daze>DAZE-DAZE_BACK
 	if backing: move=-dir*.48
+	hang=maxf(0,hang-DT)
+	hang_cool=maxf(0,hang_cool-DT)
+	hang_w=move_toward(hang_w,1.0 if hang>.12 else 0.0,DT*(5.0 if hang>.12 else 3.2))
+	var hanging=hang>0
+	if hanging:
+		move=rope_n*.3
+		guard=0
 	broken=maxf(0,broken-DT)
 	regen=maxf(0,regen-DT)
 	hit=maxf(0,hit-DT)
@@ -120,7 +155,7 @@ func advance(b,input,now,emit):
 			contact=-1
 	if now>until: queued=-1
 	if hp>0 and now-pain>3: hp=minf(100,hp+.45*DT)
-	var blocking=input.block and attack<0 and stun==0 and broken==0
+	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging
 	held=held+DT if blocking else 0.0
 	guard=sat(guard+DT*(9 if blocking else -9))
 	var gap=pos.distance_to(b.pos)
@@ -129,7 +164,13 @@ func advance(b,input,now,emit):
 		var rate=10.0 if steering else (1.1 if stun else (1.55 if blocking else 3.1))
 		var follow=23.0 if steering else (1.43 if blocking else 2.55)
 		dir=dir.rotated(clampf(dir.angle_to(b.pos-pos)*(1-exp(-DT*follow)),-rate*DT,rate*DT)).normalized()
-	if queued>=0 and attack<0 and not blocking and not stun and not backing and guard<.2:
+	# Combination: once a punch has connected, the next one (another hand, or a second jab)
+	# starts straight from the landing instead of waiting out the recovery.
+	if queued>=0 and attack>=0 and contact>=0 and t>=LAND[attack]+.045 and (queued!=attack or attack==0) and energy>=COST[queued]:
+		attack=-1
+		t=0
+		contact=-1
+	if queued>=0 and attack<0 and not blocking and not stun and not backing and not hanging and guard<.2:
 		if energy>=COST[queued]:
 			attack=queued
 			t=0
@@ -219,6 +260,17 @@ func pose(now,target_height):
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
+	if hang_w>0:
+		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
+		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
+
+# Where a glove rests on the rope while hanging: either side of him along the rope line.
+func rope_grip(s):
+	var along=rope_n.orthogonal()*s*.8
+	var p=pos+along
+	var ax=0 if absf(rope_n.x)>.5 else 1
+	p[ax]=ROPE[ax]*signf(rope_n[ax])
+	return p
 
 # Only the fighter's centre is held inside LIMIT; leaning back or slipping toward the ropes
 # could still carry the upper body through them. Scale both down to the room that is left.
@@ -262,15 +314,29 @@ func resolve(b,c,now,emit):
 			b.guard=0
 			b.broken=.92
 			b.stun=.43
+		chain=[]
+		combo=0
 		if parry:
 			stun=.235
 			vel-=dir*.68
 		emit.call("block",b,parry)
 	else:
-		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))
+		chain=chain+[h] if now-last_hit<CHAIN_GAP else [h]
+		combo=chain.size()
+		combo_name=""
+		if combo>=3: combo_name=COMBOS.get(",".join(chain.slice(-3).map(func(x): return str(x))),"")
+		if combo>=2 and not combo_name: combo_name=COMBOS.get(",".join(chain.slice(-2).map(func(x): return str(x))),"")
+		# Every clean hit in a chain lands a little harder; a named combination adds more.
+		combo_bonus=(1+.08*mini(combo-1,5))*(1.15 if combo_name else 1.0)
+		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		b.hp=maxf(0,b.hp-power)
 		b.pain=now
-		if not b.hp: b.launch(dir,power,h)
+		b.chain=[]
+		b.combo=0
+		if not b.hp:
+			# Two knockdowns already: the third one stays down.
+			if b.knockdowns>=2: b.launch(dir,power,h)
+			else: b.knock_down(dir)
 		b.hit=.17
 		b.received+=1
 		b.damage[int(hard)]+=1.32 if hard else 1.0
@@ -279,15 +345,46 @@ func resolve(b,c,now,emit):
 		b.strike=h
 		b.flank=c.flank
 		b.tilt_v=[-2.65,5.8,.7][h]
-		if hard and b.hp>0:
+		if b.hp>0 and not b.hang and not b.hang_cool and b.against_rope(dir):
+			b.hang=HANG
+			b.hang_cool=HANG+HANG_REST
+			b.daze=0
+			emit.call("rope",b,true)
+		elif hard and b.hp>0:
 			b.daze=DAZE
 			b.vel+=dir*.5
 		b.attack=-1
-		combo=combo+1 if now-last_hit<1.13 else 1
 		last_hit=now
 		score+=power
 		emit.call("hit",b,hard)
 	lean_recoil(b,impulse,h,c.block)
+
+# Driven into the ropes: close to a rope line and pushed toward it.
+func against_rope(push):
+	for i in 2:
+		if absf(pos[i])>LIMIT[i]-.3 and push[i]*signf(pos[i])>.4:
+			rope_n=Vector2.ZERO
+			rope_n[i]=signf(pos[i])
+			return true
+	return false
+
+func knock_down(push):
+	floored=true
+	knockdowns+=1
+	kneel=0.0
+	fall_dir=push
+	vel=push*.9
+	attack=-1
+	guard=0
+	hang=0
+	daze=0
+
+# Back on his feet after a knockdown.
+func get_up():
+	floored=false
+	hp=maxf(hp,RISE_HP[mini(knockdowns,2)-1])
+	energy=maxf(energy,60)
+	vel=Vector2.ZERO
 
 func lean_recoil(b,impulse,h,block):
 	b.lean_v+=impulse*(2.18 if h==2 else 1.42)

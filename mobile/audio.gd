@@ -111,6 +111,10 @@ func event(kind,b,strong):
 	if not on: return
 	match kind:
 		"step","swing","rope","gong","clear","land","beep": fx(kind)
+		"knockdown":
+			fx("land")
+			say("hurt",true)
+		"rise": fx("clear")
 		"block":
 			fx(kind)
 			say("broken" if b.broken else ("parry" if strong else "block"))

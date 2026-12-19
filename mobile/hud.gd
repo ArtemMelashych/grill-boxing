@@ -150,8 +150,8 @@ func _draw():
 # drawn once off-screen: rasterising a new glyph mid-fight costs a frame on phones.
 func warm_glyphs():
 	var abc="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?:.,-–«»/%•II "
-	for s in [[78,12],[45,12],[24,7],[16,6]]: txt(abc,-9000,-9000,s[0],GOLD,true,s[1])
-	for s in [17,18,43,46,26,29,23,30,15,51,66]:
+	for s in [[78,12],[45,12],[24,7],[16,6],[18,6]]: txt(abc,-9000,-9000,s[0],GOLD,true,s[1])
+	for s in [17,18,43,46,26,29,23,30,15,51,66,34]:
 		txt(abc,-9000,-9000,s,GOLD)
 		txt(abc,-9000,-9000,s,GOLD,false)
 
@@ -172,10 +172,18 @@ func draw_frame():
 	txt("РАУНД  %d / 3"%game.round_no,x,y+21,18,GOLD)
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
-	if playing or game.phase in ["ko","break"]:
+	if playing or game.phase in ["ko","break","down"]:
 		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
 		if playing: draw_pad()
-		if game.pop: txt(game.pop,x,center if game.phase=="count" else y+170,78 if game.phase=="count" else 45,GOLD,true,12)
+		var counting=game.phase=="down"
+		if game.pop: txt(game.pop,x,center-70 if counting else (center if game.phase=="count" else y+170),78 if game.phase=="count" or (counting and game.pop.length()<3) else 45,GOLD,true,12)
+		if counting and game.downed==0 and not game.rising:
+			# Get-up: tap the big button; the bar shows how close you are.
+			var bar=Rect2(x-190,center+150,380,22)
+			draw_rect(bar.grow(3),Color("14172c"))
+			draw_rect(Rect2(bar.position,Vector2(bar.size.x*game.fill,bar.size.y)),GOLD)
+			btn("getup","ВСТАВАЙ!",x,center+75,320,100,GOLD,INK,34)
+			txt("Жми быстрее, пока не досчитали до 10!",x,center+195,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
 		if not OS.has_feature("mobile") and not pad.touch_active: txt("WASD    •    Q  Прямой    E  Хук    Z  Апперкот    R  Блок",x,bottom-28,16,MILK,true,6)
 		return

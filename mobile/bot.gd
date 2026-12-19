@@ -8,6 +8,8 @@ const PACE=[.58,.78,1.0]
 # Whiff punish: chance to counter a missed punch and how long the bot needs to notice it.
 const PUNISH=[.2,.55,.9]
 const REACT=[.3,.17,.09]
+# Chance to follow a landed punch with the next one of a combination.
+const FOLLOW=[.15,.45,.72]
 const Boxer=preload("res://boxer.gd")
 var level=1
 var whiff_seen=-1.0
@@ -21,6 +23,7 @@ var blocking=false
 var side=1
 var circle_until=0.0
 var combo=0
+var followed=false
 
 func reset(difficulty,seed_value):
 	level=clampi(difficulty,0,2)
@@ -69,6 +72,17 @@ func sample(game):
 	var dt=game.DT
 	decision-=dt
 	cooldown-=dt
+	if me.attack<0: followed=false
+	elif me.contact>=0 and not followed and foe.hp>0:
+		followed=true
+		if rng.randf()<FOLLOW[level]:
+			var close=me.pos.distance_to(foe.pos)<1.73
+			var next_hand=-1
+			match me.attack:
+				0: next_hand=1 if rng.randf()<.6 and me.energy>=Boxer.COST[1]+4 else 0
+				1: next_hand=2 if close and me.energy>=Boxer.COST[2]+4 else -1
+			if next_hand>=0 and me.energy>=Boxer.COST[next_hand]:
+				return {move=me.pos.direction_to(foe.pos)*.2,hand=next_hand,block=false}
 	var counter=punish(game,me,foe)
 	if counter==-2:
 		return {move=me.pos.direction_to(foe.pos)*PACE[level],hand=-1,block=false}

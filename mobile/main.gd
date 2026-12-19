@@ -69,7 +69,7 @@ func phase_changed():
 func suspend():
 	if not ready_to_play: return
 	pad.clear()
-	if game.phase in ["fight","count","break","ko"]: game.pause()
+	if game.phase in ["fight","count","break","ko","down"]: game.pause()
 
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
@@ -78,7 +78,10 @@ func _notification(what):
 
 func action(key):
 	match key:
-		"start": game.begin()
+		"start":
+			if game.phase=="down": game.mash(0)
+			else: game.begin()
+		"getup": game.mash(0)
 		"pause": game.pause()
 		"menu":
 			game.phase="intro"

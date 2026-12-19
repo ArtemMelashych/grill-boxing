@@ -118,6 +118,65 @@ func more_tests():
 	check(frames.take(0,5).hand==2 and frames.take(0,6).hand==-1,"no repeated attacks")
 	check(not frames.accept(0,[7,128,0,1,1],7),"range")
 
+func floor_fighter(victim):
+	var g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	g.pair[victim].hp=1
+	g.pair[0].pos.x=-.8
+	g.pair[1].pos.x=.8
+	var inputs=[frame(),frame()]
+	inputs[1-victim]=frame(Vector2.ZERO,0)
+	g.tick(inputs)
+	for n in 60: g.tick([frame(),frame()])
+	return g
+
+func knockdown_tests():
+	var idle=[frame(),frame()]
+	# The bot always gets up from its first knockdown, with some health back.
+	var g=floor_fighter(1)
+	check(g.phase=="down" and g.downed==1 and g.pair[1].kneel>.3,"knockdown starts")
+	for n in 1500:
+		g.tick(idle)
+		if g.phase=="fight": break
+	check(g.phase=="fight" and g.pair[1].hp==40 and not g.pair[1].floored and g.pair[1].knockdowns==1,"bot gets up")
+	# A player who does not tap is counted out.
+	g=floor_fighter(0)
+	for n in 1700: g.tick(idle)
+	check(g.phase=="end" and g.winner==1 and g.knockout,"counted out")
+	# Tapping fills the bar and gets the player up.
+	g=floor_fighter(0)
+	for n in 1500:
+		g.tick([frame(Vector2.ZERO,0 if n%14==0 else -1),frame()])
+		if g.phase=="fight": break
+	check(g.phase=="fight" and g.pair[0].hp==40,"player gets up")
+	# Jab then hook in a chain is a named combination and hits harder.
+	g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	g.pair[0].pos.x=-.75
+	g.pair[1].pos.x=.75
+	var names=[]
+	g.event.connect(func(k,_b,_s): if k=="hit": names.append(g.pair[0].combo_name))
+	for n in 140:
+		g.pair[1].pos=Vector2(.75,0)
+		g.tick([frame(Vector2.ZERO,0 if n==0 else (1 if n>=30 and n<40 else -1)),frame()])
+	check(names.size()==2 and names[1]=="ДВОЙКА" and g.pair[0].combo==2,["combo",names])
+	# Hit clean against the ropes: hangs on them for a moment, no punching meanwhile.
+	g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	g.pair[0].pos=Vector2(2.9,0)
+	g.pair[1].pos=Vector2(4.0,0)
+	g.pair[0].dir=Vector2.RIGHT
+	g.pair[1].dir=Vector2.LEFT
+	for n in 40: g.tick([frame(Vector2.ZERO,1 if n==0 else -1),frame()])
+	check(g.pair[1].hang>0 and g.pair[1].rope_n==Vector2.RIGHT,"rope hang")
+	for n in 10: g.tick([frame(),frame(Vector2.ZERO,0)])
+	check(g.pair[1].attack<0,"no punching while hanging")
+	for n in 400: g.tick(idle)
+	check(g.pair[1].hang==0 and g.pair[1].hang_w==0,"pushes off the ropes")
+
 func _initialize():
 	more_tests()
 	for h in 2:
@@ -142,10 +201,12 @@ func _initialize():
 	game.begin()
 	game.phase="fight"
 	game.pair[1].hp=1
+	game.pair[1].knockdowns=2
 	game.pair[0].pos.x=-.8
 	game.pair[1].pos.x=.8
 	game.tick([frame(Vector2.ZERO,2),frame()])
 	for n in 600: game.tick(idle)
 	check(game.phase=="end" and game.winner==0 and game.pair[1].landed,"KO")
+	knockdown_tests()
 	print(total," checks, ",failures," failures")
 	quit(int(failures>0))

@@ -322,10 +322,15 @@ func draw(a,game,jaw):
 	var d=a.dir
 	var side=-d.orthogonal()
 	var base=a.pos
+	# Knockdown: down on one knee, bent over. Hanging: slumped back against the ropes.
+	var kn=B.curve(a.kneel)
+	var hg=B.curve(a.hang_w)
+	var drop=.25*kn+.17*hg
+	var rn=a.rope_n*hg
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
-	stars.visible=fall>.5 or a.broken>0
-	stars.position=B.xyz(base+fd*fall*1.57,(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13)+a.lift)
+	stars.visible=fall>.5 or a.broken>0 or kn>.6
+	stars.position=B.xyz(base+fd*fall*1.57,(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
 	if custom:
 		custom.update(a,game.phase=="pause")
@@ -341,14 +346,14 @@ func draw(a,game,jaw):
 	var shake=sin(PI*B.sat(dazed/B.DAZE))*sin(dazed*27)*(.19 if a.daze>0 else 0.0)
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
-	body.position=B.xyz(base,lerpf(a.y,.454,fall)+a.lift)
-	var lean=a.bend*(1-fall)
+	body.position=B.xyz(base,lerpf(a.y-drop,.454,fall)+a.lift)
+	var lean=(a.bend+.62*kn)*(1-fall)
 	var slip=a.slip*(1-fall)
-	body.basis=Basis.from_euler(Vector3(d.y*lean*.84+slip.y,angle,-d.x*lean*.84-slip.x),EULER_ORDER_ZXY)
+	body.basis=Basis.from_euler(Vector3(d.y*lean*.84+slip.y+rn.y*.34,angle,-d.x*lean*.84-slip.x-rn.x*.34),EULER_ORDER_ZXY)
 	if fall:
 		var final=Basis(B.xyz(fd.orthogonal(),0).normalized(),1.55)*Basis(Vector3.UP,atan2(-fd.x,-fd.y)+a.spin*.32)
 		body.basis=body.basis.slerp(final,fall)*Basis(Vector3.UP,(1.44 if a.over else .76)*a.spin*sin(fall*PI))
-	shorts[k].position=B.xyz(base,a.y-.81-.31*fall+a.lift)
+	shorts[k].position=B.xyz(base,a.y-.81-.31*fall+a.lift-drop)
 	shorts[k].basis=Basis.from_euler(Vector3(fd.y*fall*.46,hip_yaw,-fd.x*fall*.46),EULER_ORDER_ZXY)
 	var since=now-a.hurt
 	var fatigue=B.sat(1-a.energy/70)+.45*(1-a.hp/100)
@@ -375,7 +380,7 @@ func draw(a,game,jaw):
 		var trauma=a.damage[j]+a.damage[1-j]*.31
 		var swell=B.sat((trauma-.88)/5.2)
 		var eye=f["e"+str(j)]
-		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall,.065,1)
+		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg,.065,1)
 		eye.position.y=1.17+.017*swell
 		var brow=f["brow"+str(j)]
 		brow.position.y=1.273+.028*eye.scale.y+.046*pain-.026*a.wind
@@ -401,15 +406,20 @@ func draw(a,game,jaw):
 		if a.twist:
 			# Feet turn only half as far as the hips and swap sides mid-spin: the legs tangle.
 			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
+		if kn:
+			# Front foot planted ahead, back knee on the canvas with the toes behind.
+			var kf=B.xyz(base+d*.44+side*s*.17,0) if j else B.xyz(base-d*.52+side*s*.13,.05)
+			foot=foot.lerp(kf,kn)
 		boots[j].position=foot
-		boots[j].rotation=Vector3(-a.feet[j].y*1.3,face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
-		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,a.y-.106-.37*fall+a.lift)
+		boots[j].rotation=Vector3(-a.feet[j].y*1.3-(0.0 if j else .9*kn),face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
+		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,a.y-.106-.37*fall+a.lift-drop)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
+		if kn: knee=knee.lerp(B.xyz(base+d*.47+side*s*.19,.52) if j else B.xyz(base-d*.03+side*s*.17,.09),kn)
 		deform(legs[j],hip,hip.lerp(knee,.38),knee,ankle)
 		var active=mini(a.attack,1)==j
 		var up=B.sat(a.wind*.75+a.ext) if active and hook else 0.0
-		var shoulder=B.xyz(base+side*s*.418*cos(turn)+d*(a.bend*.48+turn*s*.418)+Vector2(sin(slip.x),sin(slip.y))*.56,a.y+.56+(.19*a.ext if active else 0.0)+up*.16)
+		var shoulder=B.xyz(base+side*s*.418*cos(turn)+d*(a.bend*.48+turn*s*.418+.3*kn)+Vector2(sin(slip.x),sin(slip.y))*.56+rn*.3,a.y+.56+(.19*a.ext if active else 0.0)+up*.16-drop*1.1)
 		shoulder=shoulder.lerp(B.xyz(base+fd*fall*.59+fd.orthogonal()*s*fall*.278,.54),fall)
 		shoulder.y+=a.lift
 		var end=base+fd*fall*(.32 if j else 1.04)+fd.orthogonal()*s*fall*.66
@@ -418,6 +428,9 @@ func draw(a,game,jaw):
 			var arc=sin(PI*fall)
 			glove=shoulder+B.xyz(fd.orthogonal()*s*(.41+.38*arc)+fd*(-.28 if j else .44),-.31+.77*arc)
 		else: glove.y+=a.lift
+		if kn:
+			# One glove propped on the front knee, the other down on the canvas.
+			glove=glove.lerp(B.xyz(base+d*.52+side*.05,.66) if j else B.xyz(base+d*.22+side*s*.52,.2),kn)
 		if a.twist:
 			# Arms go round with the body and swing out like a spinning top.
 			glove=glove.lerp(shoulder+B.xyz(side*s*.62,-.12),whirl*.8)
