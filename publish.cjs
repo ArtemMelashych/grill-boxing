@@ -3,6 +3,12 @@ const src=process.argv[2]||'../grill-godot/mobile/build/web';
 for(const file of ['index.js','index.pck','index.wasm','index.apple-touch-icon.png','index.icon.png','index.png','index.audio.position.worklet.js','index.audio.worklet.js']){
  fs.copyFileSync(path.join(src,file),file);
 }
+// Capture the engine's own context so a direct iOS gesture can resume it.
+const js=fs.readFileSync('index.js','utf8');
+const hook='GodotAudio.ctx=ctx;';
+if(!js.includes(hook))throw Error('Check the Web Audio integration for this Godot version');
+fs.writeFileSync('index.js',js.replace(hook,hook+'window.grillAudio=ctx;')
+ .replace('return fetch(file).then',"return fetch(file==='index.pck'?file+'?v=audio1':file).then"));
 const html=fs.readFileSync(path.join(src,'index.html'),'utf8').replace('lang="en"','lang="ru"').replace('</head>',`
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

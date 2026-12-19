@@ -97,7 +97,27 @@ function failed(error){
  msg.textContent='Не удалось загрузить игру. Обновите страницу.\\n'+String(error?.message||error);
 }
 </script>
-<script src="index.js" onerror="failed('index.js')"></script>
+<script>
+(()=>{
+ let activated=false;
+ function resumeAudio(){
+  const ctx=window.grillAudio;
+  if(!ctx||ctx.state==='closed')return;
+  if(!activated){
+   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+   activated=true;
+  }
+  if(ctx.state!=='running')ctx.resume().catch(()=>{});
+ }
+ for(const event of ['touchend','pointerup','mousedown','keydown','click']){
+  window.addEventListener(event,resumeAudio,{capture:true,passive:true});
+ }
+ document.addEventListener('visibilitychange',()=>{
+  if(activated&&!document.hidden)resumeAudio();
+ });
+})();
+</script>
+<script src="index.js?v=audio1" onerror="failed('index.js')"></script>
 `;
 module.exports=html=>{
  const start=html.indexOf('<div id="status">');
