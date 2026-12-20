@@ -186,6 +186,8 @@ func sync_fans():
 
 func quality(enabled):
 	low=enabled
+	# The atlas is global in Godot; resize it with the graphics preset and keep mobile economy low.
+	RenderingServer.directional_shadow_atlas_set_size(1024 if low else 2048,true)
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
 	key.shadow_enabled=true
 	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
@@ -194,6 +196,7 @@ func quality(enabled):
 	rim.light_energy=.38 if not low else .27
 	world_env.ambient_light_color=Color("aab8d2") if not low else Color("c4b8a5")
 	world_env.ambient_light_energy=.29 if not low else .22
+	for d in dolls: d.shadow_casters(not low)
 	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
 	resize()
 

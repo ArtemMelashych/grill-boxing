@@ -296,7 +296,7 @@ func _init(pack,i,geo):
 
 # The shadow pass costs a draw per caster: only the big moving shapes are worth it,
 # face details and boots stay out (the blob shadow covers the feet).
-func shadow_casters():
+func shadow_casters(detail=true):
 	var parts=[]
 	for k in 4:
 		parts+=bodies[k].get_children()
@@ -305,8 +305,16 @@ func shadow_casters():
 	# Shawarma: the wrap casts a shadow; the filling and loose bits are too small to bother.
 	parts.append(bodies[3].find_child("BodyMesh",true,false))
 	parts+=shells
+	if detail:
+		# Gloves and boots anchor the fighter to the canvas; arms shade the guard and face.
+		parts+=arms
+		parts+=gloves
+		parts+=boots
 	for part in parts:
 		if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if not detail:
+		for part in arms+gloves+boots:
+			if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func make_sock(pack):
 	var sock=Node3D.new()
