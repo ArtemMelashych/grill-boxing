@@ -518,6 +518,9 @@ func draw(a,game,jaw):
 	# Lost after a super hook: sharp head shakes, as if trying to clear it.
 	if a.lost>0: shake+=[sin(now*25)*.3,sin(now*9)*.16,0.0][a.lost_kind]*B.sat(a.lost/.25)
 	# Coming round after a double signature combo: slow, heavy head shakes.
+	# Shaking his head along with the wagging glove. Doubled over: a shiver.
+	if a.deny>0: shake+=sin(now*7.5)*.12*a.deny
+	if a.groin>0: shake+=sin(now*31)*.035*a.groin
 	if a.stagger>0: shake+=sin(now*11)*.26*B.sat(a.stagger/.4)*B.sat((a.STAGGER_KNEE-a.stagger)/.5 if a.stagger_kind==0 else 1.0)
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
@@ -577,6 +580,8 @@ func draw(a,game,jaw):
 	var injury=B.sat((1.0-a.hp/100.0-.18)/.52)
 	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
 	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
+	# Low blow: a tall, frozen "O" of agony.
+	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),1),B.curve(a.groin))
 	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
@@ -596,11 +601,14 @@ func draw(a,game,jaw):
 		var trauma=a.damage[j]+a.damage[1-j]*.31
 		var swell=B.sat((trauma-1.65)/5.8)*injury
 		var eye=f["e"+str(j)]
-		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(look.x,look.y,0)*f["eye_w"+str(j)]*.5
-		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg-.7*bow,.065,1)
+		# Low blow: eyes crossed and bulging up.
+		var eye_look=look+Vector2(-s*.3,.12)*a.groin
+		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(eye_look.x,eye_look.y,0)*f["eye_w"+str(j)]*.5
+		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg-.7*bow+.25*a.groin,.065,1.2)
 		var brow=f["brow"+str(j)]
 		brow.position.y=1.273+.028*eye.scale.y+.046*pain-.026*a.wind
-		brow.rotation.z=s*(.17*a.guard-.56*pain-.28*fatigue+.17*a.ext)
+		brow.rotation.z=s*(.17*a.guard-.56*pain-.28*fatigue+.17*a.ext-.7*a.groin)
+		brow.position.y+=.035*a.groin
 		var socket=f["socket"+str(j)]
 		socket.visible=swell>.02
 		# Upper lid droops over the eye and the lower one bulges as the swelling grows.

@@ -68,11 +68,14 @@ var exhaustion=0.0
 var evade=0.0      # 0..1, how far he is slipping or ducking an incoming punch behind the guard
 var low_attack=false   # this punch goes to the body (thrown with the down arrow held)
 var queued_low=false
+var aim_belt=.6       # live height of his belt plate while a low blow is on its way
+var foul_aim=false     # this body shot is going below the belt: the fist heads for his belt plate
 var low_drop=.6        # how far below the head a body shot aims
 var fouls=0            # low blows this bout: a warning, then a point off, then disqualified
 var groin=0.0          # 0..1 doubled over after a low blow
 var bounce=0.0         # hopping on his heels while he gets over it
 var glove_up=0.0       # glove raised: ready to go on
+var deny=0.0           # 0..1 the offender strolls about with one glove up, waving it: "no, no, nothing happened"
 var shove_t=0.0        # both hands out, pushing the opponent off
 var dash_cool=0.0
 # Caught by a signature combo twice in a row: down on one knee for a moment with a glove held out,
@@ -439,6 +442,8 @@ func advance(b,input,now,emit):
 			charged_attack=queued_charge
 			low_attack=queued_low and not queued_charge
 			low_drop=clampf(b.head.y-b.torso.y,.35,.9)
+			# Into a covered-up opponent (who sinks under it) a body shot often strays low; in the open, rarely.
+			foul_aim=low_attack and randf()<(.55 if b.guard>.5 else .06)
 			if charged_attack: charge_w=0.0
 			previous_t=0
 			t=START[1] if charged_attack else 0
@@ -471,6 +476,7 @@ func advance(b,input,now,emit):
 			dash_cool=.5
 			emit.call("step",self,false)
 	if attack>=0 and low_attack: move=Vector2.ZERO   # plants his feet for the body shot
+	if foul_aim: aim_belt=belt_height(b)
 	var stamina_drive=.42+.58*sat(energy/65.0)
 	stamina_drive*=1.0-.24*exhaustion
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
@@ -671,7 +677,8 @@ func showcase(clock):
 		feet[j]=xyz(pos+dir*stride+dir.orthogonal()*(.2 if j else -.2),.052*sin(PI*step) if j else 0.0)
 
 func pose(now,target_height):
-	if attack>=0 and low_attack: target_height-=low_drop
+	if attack>=0 and foul_aim: target_height=aim_belt   # straight at the belt plate
+	elif attack>=0 and low_attack: target_height-=low_drop
 	var h=maxi(0,attack)
 	var u=t if attack>=0 else 0.0
 	var start=START[h]
@@ -709,7 +716,8 @@ func pose(now,target_height):
 			bend+=.1*evade
 		elif evade_kind==2: bend-=.25*evade   # sway back from the uppercut
 		else: flex-=.04*evade
-	if attack>=0 and low_attack: flex-=.1*ext   # dips at the knees into the body shot
+	if attack>=0 and low_attack: flex-=(.24 if foul_aim else .1)*ext   # dips at the knees into the body shot
+	if attack>=0 and foul_aim: bend+=.12*ext
 	if groin>0:
 		bend+=.4*groin   # doubled over
 		flex-=.27*groin
@@ -824,10 +832,20 @@ func pose(now,target_height):
 			fists[i]+=xyz(-dir*.16*jolt,0)+Vector3(sin(now*61+i*2.1),sin(now*53+i),cos(now*67+i*1.3))*.028*k
 		head+=Vector3(sin(now*47),0,cos(now*59))*.018*k
 		tilt+=sin(now*43)*.01*k
+	if deny>0:
+		# Right glove raised high, waved side to side like a wagging finger; the left hangs easy.
+		var k=curve(deny)
+		var base_h=profile.head_height-1.97
+		var wag=sin(now*7.5)
+		var up=xyz(pos+dir*.32-dir.orthogonal()*(.42+.2*wag),2.35*profile.stature+base_h-.04*absf(wag))
+		fists[1]=fists[1].lerp(up,k)
+		fists[0]=fists[0].lerp(xyz(pos+dir*(profile.body_radius+.18)+dir.orthogonal()*.28,1.12*profile.stature+base_h),k*.8)
 	if stagger>0 and stagger_kind==0 and kneel>0:
 		# Down on one knee, head bowed: one glove held straight out in front, the other on the knee.
 		var kn=curve(kneel)
-		fists[0]=fists[0].lerp(xyz(pos+dir*.9-dir.orthogonal()*.1,profile.stature+profile.head_height-1.97-.3),kn)
+		# The outstretched glove sways a little and trembles: holding him off while he gets his breath.
+		var held=xyz(pos+dir*(.9+.04*sin(now*3.1))-dir.orthogonal()*.1,profile.stature+profile.head_height-1.97-.3+.04*sin(now*2.3)+.012*sin(now*23))
+		fists[0]=fists[0].lerp(held,kn)
 		fists[1]=fists[1].lerp(xyz(pos+dir*.45+dir.orthogonal()*.2,.6),kn)
 		head+=xyz(dir*.1,-.28)*kn
 	if hang_w>0:
@@ -857,8 +875,17 @@ func keep_inside_ropes():
 		bend*=scale_by
 		slip*=scale_by
 
+func belt_height(b): return b.y+.04   # just above the white belt plate
+
 func check_contact(b):
 	if b.stagger>0: return {}
+	if foul_aim and attack>=0 and contact<0 and t>=START[attack] and t<=LAND[attack]+.017:
+		var fist=fists[mini(1,attack)]
+		var belt=xyz(b.pos,belt_height(b))
+		var flat=Vector2(fist.x,fist.z).distance_to(b.pos)
+		if fist.y<belt.y+.4 and flat<=profile.glove_radius+b.profile.body_radius+.1:
+			contact=t
+			return {hand=attack,block=false,flank=false,counter=false,zone="belt",zone_scale=1.0,point=fist}
 	if attack<0 or contact>=0 or t<START[attack] or t>LAND[attack]+.017: return {}
 	var p=fists[mini(1,attack)]
 	var alignment=(pos-b.pos).normalized().dot(b.dir)
@@ -880,10 +907,9 @@ func check_contact(b):
 
 func resolve(b,c,now,emit):
 	var previous_hp=b.hp
-	# A body shot that ends up below the belt: he ducked into it, or it simply strayed low.
-	if low_attack and not c.block and c.zone=="body" and b.hp>0 and not b.floored:
-		var ducked=(b.evade if b.evade_kind==1 else 0.0)+.5*b.exhaustion
-		if randf()<(.55 if ducked>.5 else .06):
+	# A body shot that ended up on the belt plate: a low blow.
+	if c.zone=="belt":
+		if b.hp>0 and not b.floored:
 			b.hp=maxf(1,b.hp-2.0)
 			b.pain=now
 			b.cancel_hands()

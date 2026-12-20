@@ -260,8 +260,10 @@ func foul_tick():
 	v.groin=Boxer.curve(t/.22)*(1-.6*Boxer.curve((t-3.0)/1.3))*(1-Boxer.curve((t-4.2)/.6))
 	v.bounce=.06*absf(sin(t*9.5))*Boxer.curve((t-3.0)/.3)*(1-Boxer.curve((t-4.1)/.3))
 	v.glove_up=Boxer.curve((t-4.35)/.35)*(1-Boxer.curve((t-FOUL_TIME+.15)/.15))
+	o.deny=Boxer.curve((t-.5)/.35)*(1-Boxer.curve((t-4.6)/.5))
+	# Off he strolls round the ring, keeping his distance, as if nothing had happened.
 	var away=o.pos-v.pos
-	var step=away.normalized()*.8 if away.length()<2.6 else Vector2.ZERO
+	var step=away.normalized()*.8 if away.length()<2.6 else away.normalized().orthogonal()*.42*signf(sin(t*.9+1.0))
 	var idle={move=Vector2.ZERO,hand=-1,block=false}
 	var inputs=[idle,idle]
 	inputs[o.id]={move=step,hand=-1,block=false}
@@ -274,6 +276,7 @@ func foul_tick():
 		v.groin=0.0
 		v.bounce=0.0
 		v.glove_up=0.0
+		o.deny=0.0
 		phase="fight"
 		pop="БОЙ!"
 		pop_until=now+.8
