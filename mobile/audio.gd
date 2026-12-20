@@ -38,7 +38,7 @@ func _ready():
 	announcer=channel()
 	voice=channel()
 	for i in 10: pool.append(channel())
-	for key in ["swing","hit","power","land","beep","clear","step","gong","rope","block"]:
+	for key in ["swing","hit","power","land","beep","clear","step","gong","rope","block","cameo"]:
 		effects[key]=load("res://fx/"+key+".wav")
 	for m in 3:
 		for k in 3:
@@ -119,6 +119,7 @@ func event(kind,b,strong):
 			else: fx("land")
 		"clinch": fx("block")
 		"shove": fx("block",.72)
+		"cameo": fx("cameo",1.0,0.0)   # always the same squeak, like the original gag
 		"foul":
 			fx("power",1.4)
 			say("hurt",true)

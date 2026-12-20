@@ -14,6 +14,8 @@ var area=Rect2()
 var buttons=[]
 var styles={}
 var font=ThemeDB.fallback_font
+const CHEF=preload("res://chef.png")
+const Boxer=preload("res://boxer.gd")
 var bold=FontVariation.new()
 var compact=false
 # Opacity for what is being drawn: the top bars ease to half once the bout is on, the pad is at half.
@@ -299,6 +301,18 @@ func draw_pad():
 		txt(["Л","П","БЛОК","А"][j],p.x,p.y-9,glyph_size,color)
 		txt(["Прямой","Хук","Защита","Апперкот"][j],p.x,p.y+roundi(r*.36),label_size,color,false)
 
+# The chef pops out of the bottom-right corner, holds a beat and ducks back (about 1.1 s).
+func draw_cameo():
+	var t=game.now-game.cameo
+	if t<0 or t>1.15: return
+	var out=Boxer.curve(t/.14)*(1-Boxer.curve((t-.92)/.2))
+	var h=area.size.y*.62
+	var w=h*CHEF.get_width()/CHEF.get_height()
+	# Head and shoulders show; the rest stays below the screen edge.
+	var shown=Vector2(area.end.x-w*.98,area.end.y-h*.66)
+	var hidden=Vector2(area.end.x+w*.1,area.end.y+h*.1)
+	draw_texture_rect(CHEF,Rect2(hidden.lerp(shown,out),Vector2(w,h)),false)
+
 # Get-up: a round button with a red rim and an up arrow; every tap fills it from the bottom
 # with a red gradient, and it is solid red once he is back on his feet.
 func draw_getup(c,r):
@@ -391,6 +405,7 @@ func draw_frame():
 			draw_getup(Vector2(x,center+80),74.0)
 			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
+		draw_cameo()
 		if not OS.has_feature("mobile") and not pad.touch_active: txt("Стрелки/WASD    Q  Прямой    E  Хук    Z  Апперкот    R  Блок    ↓+удар  в корпус    R+→→  толчок    ←←  отскок",x,bottom-28,15,MILK,true,6)
 		return
 	var paused=game.phase=="pause"

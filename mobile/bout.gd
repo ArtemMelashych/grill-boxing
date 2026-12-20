@@ -60,6 +60,8 @@ func choose(i,k):
 	pair[i].profile=roster[picks[i]]
 	changed.emit()
 
+# Easter egg: the chef peeks in from the bottom-right corner when a fighter lands his own signature combo twice in a row.
+var cameo=-100.0
 var foul_pending=-1
 var foul_victim=-1
 var foul_t=0.0
@@ -67,7 +69,9 @@ var dq=false
 
 func reset(recover=false):
 	foul_pending=-1
-	if not recover: dq=false
+	if not recover:
+		dq=false
+		cameo=-100.0
 	demo_slot=-1
 	slide=0.0
 	var old=pair
@@ -142,6 +146,7 @@ func notify(kind,b,strong):
 				pop="ЗАМАХ СБИТ!"
 				pop_until=now+.9
 		"rope": cheer=.67
+		"cameo": cameo=now
 		"foul": foul_pending=b.id
 		"shove":
 			shake=maxf(shake,.05)

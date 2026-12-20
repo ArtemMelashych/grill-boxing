@@ -75,6 +75,8 @@ var bounce=0.0         # hopping on his heels while he gets over it
 var glove_up=0.0       # glove raised: ready to go on
 var shove_t=0.0        # both hands out, pushing the opponent off
 var dash_cool=0.0
+var sig_streak=0       # own signature combos landed back to back (easter egg on the second)
+var sig_last=-100.0
 const SHOVE=.32
 var evade_kind=0   # 0 slip to the side (jab), 1 bob under (hook), 2 sway back (uppercut)
 var windup = 0.0
@@ -877,7 +879,14 @@ func resolve(b,c,now,emit):
 		if combo>=2 and not combo_name: combo_name=COMBOS.get(",".join(chain.slice(-2).map(func(x): return str(x))),"")
 		# Every clean hit in a chain lands a little harder; a named combination adds more.
 		var special=combo>=3 and chain.slice(-3)==profile.signature().hands and not charged
-		if special: combo_name=profile.signature().title.to_upper()
+		if special:
+			combo_name=profile.signature().title.to_upper()
+			# Twice in a row (within 8 s, untouched in between): the chef peeks in.
+			sig_streak=sig_streak+1 if now-sig_last<8.0 else 1
+			sig_last=now
+			if sig_streak>=2:
+				sig_streak=0
+				emit.call("cameo",self,true)
 		combo_bonus=(1+.06*mini(combo-1,5))*(1.25 if special else (1.1 if combo_name else 1.0))
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
@@ -894,6 +903,7 @@ func resolve(b,c,now,emit):
 			b.hp=maxf(b.hp-power,1.0)
 		b.pain=now
 		b.chain=[]
+		b.sig_streak=0
 		b.combo=0
 		var full_charge=charged and charge_start_energy>=96.0 and fatigue>=85.0
 		var direct_ko = hard and c.zone=="head" and h>=1 and (fatigue>=95.0 or full_charge) and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and randf() < (.55 if charged else .24)
