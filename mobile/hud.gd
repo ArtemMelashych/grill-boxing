@@ -291,11 +291,14 @@ func draw_pad():
 		var p=pad.centers[j]
 		var pressed=j in held or [KEY_Q,KEY_E,KEY_R,KEY_Z][j] in pad.keys
 		var r=pad.block_radius if j==2 else pad.action_radius
+		# Classic console colours: jab pink (left), hook red (right), block blue (bottom), uppercut green (top).
+		var hue=[Color("e88ad0"),Color("ff5a5f"),Color("6aa8ff"),Color("3fd6a0")][j]
 		draw_circle(p,r+5,a(Color("07102055")))
-		var idle=Color("263651b8") if j==2 else Color("111a30b8")
-		draw_circle(p,r,a(GOLD if pressed else idle))
-		draw_arc(p,r,0,TAU,56,a(MILK if pressed else (Color("9bd7ffdf") if j==2 else Color("ffcc49d0"))),3,true)
-		var color=INK if pressed else MILK
+		var tint=Color("161b2e").lerp(hue,.3)
+		tint.a=.85
+		draw_circle(p,r,a(hue if pressed else tint))
+		draw_arc(p,r,0,TAU,56,a(MILK if pressed else hue.lightened(.1)),5,true)
+		var color=INK if pressed else hue.lightened(.45)
 		var glyph_size=clampi(roundi(r*.49),24,32)
 		var label_size=clampi(roundi(r*.25),13,16)
 		txt(["Л","П","БЛОК","А"][j],p.x,p.y-9,glyph_size,color)
