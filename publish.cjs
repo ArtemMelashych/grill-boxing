@@ -16,7 +16,7 @@ const versions=Object.fromEntries(['index.pck','index.wasm','index.audio.worklet
 // Only change request URLs. The Godot virtual filesystem needs the original pack name.
 // A phone held upright renders the landscape frame turned 90 degrees (see intro.cjs), so swap the size and map touches back.
 fs.writeFileSync('index.js',js.replace(hook,hook+'window.grillAudio=ctx;')
- .replace(size,'const turned=window.grillTurn&&window.grillTurn();width=Math.floor((turned?window.innerHeight:window.innerWidth)*scale);height=Math.floor((turned?window.innerWidth:window.innerHeight)*scale)')
+ .replace(size,'const frame=window.grillViewport;width=Math.round(frame.w*scale);height=Math.round(frame.h*scale)')
  // Phones report 3x pixel density; 2x looks the same at arm's length and fills less than half the pixels.
  .replace(ratio,'getPixelRatio:function(){return GodotDisplayScreen.hidpi?Math.min(2,window.devicePixelRatio||1):1}')
  .replace(point,point+'if(window.grillTurn&&window.grillTurn())return[(evt.clientY-rect.y)*canvas.width/rect.height,(rect.x+rect.width-evt.clientX)*canvas.height/rect.width];')
@@ -46,6 +46,12 @@ body{background:#101428;overscroll-behavior:none}
 <script>
 (()=>{
  const btn=document.getElementById('screen'),root=document.documentElement;
+ if(navigator.maxTouchPoints&&document.fullscreenEnabled&&!matchMedia('(display-mode:fullscreen)').matches){
+  window.addEventListener('pointerup',async e=>{
+   if(!e.isTrusted||btn.contains(e.target)||document.fullscreenElement)return;
+   try{await root.requestFullscreen({navigationUI:'hide'});await screen.orientation.lock('landscape')}catch{}
+  },{once:true,passive:true});
+ }
  const ready=()=>{if(!navigator.standalone)btn.hidden=false};
  if(document.getElementById('status').classList.contains('playable'))ready();
  else window.addEventListener('grill-ready',ready,{once:true});

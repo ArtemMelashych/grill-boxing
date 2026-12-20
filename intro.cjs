@@ -53,8 +53,13 @@ const style=`
  #poster{background-size:auto 100%;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
 }
 /* A turned mobile viewport keeps the canvas and splash in landscape coordinates. */
-html.grill-turned #status{inset:auto;top:0;left:100vw;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg)}
-html.grill-turned #canvas{position:fixed!important;top:0!important;left:100vw!important;width:100vh!important;height:100vw!important;max-width:none!important;max-height:none!important;transform-origin:0 0;transform:rotate(90deg)}
+html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+#canvas,#status{
+ position:fixed!important;inset:auto;top:var(--game-y,0);left:var(--game-x,0);
+ width:var(--game-w,100vw)!important;height:var(--game-h,100vh)!important;
+ max-width:none;max-height:none;transform-origin:0 0;
+}
+html.grill-turned :is(#canvas,#status){transform:rotate(90deg) translateY(-100%)}
 html.grill-turned #status.playable{display:none}
 html.grill-turned #meter{width:min(44vh,76vw);top:82%}
 html.grill-turned #meter header{font-size:clamp(11px,2.95vw,23px)}
@@ -62,10 +67,6 @@ html.grill-turned #track{margin-top:1.2vw}
 html.grill-turned #rail{height:clamp(6px,1.55vw,14px)}
 html.grill-turned #embers i{animation-name:rise-turned}
 html.grill-turned #turn{display:none}
-@supports (height:100dvh){
- html.grill-turned #status{left:100dvw;width:100dvh;height:100dvw}
- html.grill-turned #canvas{left:100dvw;width:100dvh;height:100dvw}
-}
 @keyframes rise-turned{0%{opacity:0}18%{opacity:.95}100%{opacity:0;transform:translate(4vh,-47vw) rotate(130deg) scale(.25)}}
 @keyframes rotate-phone{0%,15%{transform:rotate(0)}55%,86%{transform:rotate(90deg)}100%{transform:rotate(0)}}
 #status-notice{display:none;background:#171625ed;border:1px solid #ffbd52;border-radius:12px;padding:18px;max-width:80vw;overflow-wrap:anywhere;white-space:pre-line}
@@ -91,14 +92,31 @@ const content=`
 </div>
 <script>
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
-window.grillTurn=()=>matchMedia('(orientation:portrait)').matches&&(matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0);
+window.grillTurn=()=>window.grillViewport.turned;
 // Some mobile browsers report the new orientation before the viewport has settled.
 // Re-run Godot's canvas sizing once the physical rotation finishes.
 let turnResizeTimer=0;
 function syncTurn(){
- document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+ const root=document.documentElement,v=window.visualViewport;
+ const app=navigator.standalone||matchMedia('(display-mode:standalone), (display-mode:fullscreen)').matches||document.fullscreenElement||document.webkitFullscreenElement;
+ // Installed apps can draw under system overlays. A browser tab must fit its visible area.
+ const rect=app?safeProbe.getBoundingClientRect():null;
+ const w=app?Math.max(rect.width,innerWidth):v?.width||innerWidth;
+ const h=app?Math.max(rect.height,innerHeight):v?.height||innerHeight;
+ if(!w||!h)return;
+ const turned=h>w&&(navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').matches);
+ const frame={w:turned?h:w,h:turned?w:h,x:app?0:v?.offsetLeft||0,y:app?0:v?.offsetTop||0,turned};
+ window.grillViewport=frame;
+ root.classList.toggle('grill-turned',turned);
+ for(const key of ['w','h','x','y'])root.style.setProperty('--game-'+key,frame[key]+'px');
 }
 window.addEventListener('resize',syncTurn,{passive:true});
+window.visualViewport?.addEventListener('resize',syncTurn);
+window.visualViewport?.addEventListener('scroll',syncTurn);
+window.addEventListener('pageshow',syncTurn);
+document.addEventListener('visibilitychange',settleTurn);
+document.addEventListener('fullscreenchange',settleTurn);
+document.addEventListener('webkitfullscreenchange',settleTurn);
 matchMedia('(orientation:portrait)').addEventListener?.('change',syncTurn);
 function settleTurn(){
  clearTimeout(turnResizeTimer);
@@ -111,11 +129,13 @@ window.addEventListener('orientationchange',settleTurn,{passive:true});
 if(window.screen?.orientation?.addEventListener)window.screen.orientation.addEventListener('change',settleTurn,{passive:true});
 const safeProbe=document.createElement('div');
 safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+safeProbe.style.cssText+=';inset:0;box-sizing:border-box';
 document.body.append(safeProbe);
 window.grillSafe=()=>{
  const c=getComputedStyle(safeProbe),[t,r,b,l]=[c.paddingTop,c.paddingRight,c.paddingBottom,c.paddingLeft].map(parseFloat);
  // Turned a quarter clockwise: screen top is the game's left, screen right its top.
- return JSON.stringify(window.grillTurn()?{l:t,t:r,r:b,b:l,w:innerHeight}:{l,t,r,b,w:innerWidth});
+ const {w,turned}=window.grillViewport;
+ return JSON.stringify(turned?{l:t,t:r,r:b,b:l,w}:{l,t,r,b,w});
 };
 const splash=document.getElementById('status');
 syncTurn();
