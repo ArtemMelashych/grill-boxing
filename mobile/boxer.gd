@@ -198,8 +198,11 @@ var fall_pose := 0.0
 var recovery := 0.0
 var hang := 0.0
 var hang_w := 0.0
+var slow_hang_exit := false
 var hang_cool := 0.0
 var rope_n := Vector2.ZERO
+var rope_drive := Vector2.ZERO
+var rope_drive_timer := 0.0
 # Knockdown: on one knee while the count runs. kneel animates 0..1.
 var floored := false
 var kneel := 0.0
@@ -222,6 +225,15 @@ var charge_start_energy := 0.0
 var charge_w := 0.0
 var queued_charge := false
 var charged_attack := false
+var charge_forward := false
+var queued_forward_charge := false
+var charged_forward_attack := false
+var queued_spin := false
+var spin_active := false
+var spin_turn_started := false
+var spin_elapsed := 0.0
+var spin_origin := Vector2.RIGHT
+const SPIN_DURATION := .54
 var lost := 0.0   # seconds of disorientation after eating a clean super hook
 var lost_kind := 0   # 0 wobbling about, 1 legs gone (sagging, backing off), 2 drunken spin
 var tremor := 0.0   # seconds of shaking left after taking a super hook on the gloves
@@ -273,8 +285,15 @@ func _init(index,data,old=null):
 func cancel_hands():
 	attack=-1
 	queued=-1
+	queued_spin=false
 	charging_right=false
+	charge_forward=false
+	queued_forward_charge=false
 	charged_attack=false
+	charged_forward_attack=false
+	spin_active=false
+	spin_turn_started=false
+	spin_elapsed=0.0
 	queued_charge=false
 	charge_time=0
 	charge_w=0
@@ -338,8 +357,8 @@ func advance(b,input,now,emit):
 			clinch_role=0
 	var released_charge=false
 	if input.get("release_right",false) and charging_right:
-		release_charge(now)
-		released_charge=true
+		charge_forward=move.dot(dir)>.45
+		released_charge=release_charge(now)
 	if input.get("release_right",false) and charge_broken:
 		# Letting go of a broken wind-up throws nothing (no limp hook).
 		charge_broken=false
@@ -347,6 +366,8 @@ func advance(b,input,now,emit):
 	if input.hand>=0 and not released_charge:
 		queued=input.hand
 		queued_charge=false
+		var spin_tap:Vector2=input.get("spin",Vector2.ZERO)
+		queued_spin=input.hand==1 and spin_tap.length_squared()>.01 and spin_tap.normalized().dot(dir)<-.5
 		queued_groin=bool(input.get("groin",false))
 		queued_low=bool(input.get("low",false)) or queued_groin
 		until=now+.18
@@ -359,6 +380,11 @@ func advance(b,input,now,emit):
 		input={move=wander,hand=-1,block=false}
 		move=wander
 		queued=-1
+	if spin_active or rope_drive_timer>0.0:
+		input={move=Vector2.ZERO,hand=-1,block=false}
+		move=Vector2.ZERO
+		queued=-1
+		queued_spin=false
 	stun=maxf(0,stun-DT)
 	tremor=maxf(0,tremor-DT)
 	daze=maxf(0,daze-DT)
@@ -366,7 +392,8 @@ func advance(b,input,now,emit):
 	if backing and not lost: move=-dir*.48
 	hang=maxf(0,hang-DT)
 	hang_cool=maxf(0,hang_cool-DT)
-	hang_w=move_toward(hang_w,1.0 if hang>.12 else 0.0,DT*(5.0 if hang>.12 else 3.2))
+	hang_w=move_toward(hang_w,1.0 if hang>.12 else 0.0,DT*(5.0 if hang>.12 else (1.25 if slow_hang_exit else 3.2)))
+	if hang_w<=0.0: slow_hang_exit=false
 	var hanging=hang>0
 	if hanging:
 		move=rope_n*.3
@@ -398,11 +425,14 @@ func advance(b,input,now,emit):
 			contact=-1
 			if charged_attack: charge_w=0
 			charged_attack=false
+			charged_forward_attack=false
 	if now>until:
 		queued=-1
 		queued_charge=false
+		queued_spin=false
+		queued_forward_charge=false
 	if hp>0 and now-pain>3: hp=minf(100,hp+.45*DT)
-	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging
+	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging and not spin_active and rope_drive_timer<=0.0
 	held=held+DT if blocking else 0.0
 	var guard_rate=6.0+5.0*(guard if blocking else 1.0-guard)
 	guard=sat(guard+DT*guard_rate*(1 if blocking else -1))
@@ -415,8 +445,11 @@ func advance(b,input,now,emit):
 		charge_time=0.0
 		charge_start_energy=energy
 		charge_w=0.0
+		charge_forward=false
+		queued_forward_charge=false
 	if charging_right:
 		if wants_charge and not blocking and not stun and not hanging and queued<0:
+			charge_forward=move.dot(dir)>.45
 			if charge_time<1.0 and charge_time+DT>=1.0: emit.call("charged",self,true)
 			if charge_time+DT>=AUTO_RELEASE:
 				# Held for 2 s: the super hook goes by itself (no running round with a cocked fist);
@@ -429,12 +462,25 @@ func advance(b,input,now,emit):
 		else:
 			charging_right=false
 			charge_time=0.0
+			charge_forward=false
 	elif queued_charge:
 		charge_w=1.0
 	elif not charged_attack:
 		charge_w=move_toward(charge_w,0.0,DT*6.0)
 	var gap=pos.distance_to(b.pos)
-	if attack<0 or t<START[attack]*.58 or t>LAND[attack]+.055:
+	if spin_active and attack==1 and t>=LAND[1] and not spin_turn_started:
+		spin_turn_started=true
+		spin_elapsed=0.0
+		spin_origin=dir
+	if spin_turn_started:
+		spin_elapsed+=DT
+		var spin_u=sat(spin_elapsed/SPIN_DURATION)
+		dir=spin_origin.rotated(TAU*curve(spin_u)).normalized()
+		if spin_u>=1.0:
+			dir=spin_origin
+			spin_active=false
+			spin_turn_started=false
+	if not spin_turn_started and (attack<0 or t<START[attack]*.58 or t>LAND[attack]+.055):
 		var steering=queued>=0 or attack>=0 or gait>.45
 		var rate=10.0 if steering else (1.1 if stun else (1.55 if blocking else 3.1))
 		var follow=23.0 if steering else (1.43 if blocking else 2.55)
@@ -449,12 +495,19 @@ func advance(b,input,now,emit):
 		attack=-1
 		t=0
 		contact=-1
-	if queued>=0 and attack<0 and not blocking and not stun and not backing and not hanging and guard<.2:
+	if queued>=0 and attack<0 and not spin_active and not blocking and not stun and not backing and not hanging and guard<.2:
 		queued_charge=queued_charge and queued==1 and energy>CHARGE_MIN
 		var energy_cost=COST[queued]+(27 if queued_charge else 0)
 		if energy>=energy_cost:
 			attack=queued
 			charged_attack=queued_charge
+			charged_forward_attack=charged_attack and (charge_forward or queued_forward_charge)
+			charge_forward=false
+			queued_forward_charge=false
+			spin_active=queued_spin and queued==1 and not charged_attack
+			spin_turn_started=false
+			spin_elapsed=0.0
+			spin_origin=dir
 			low_attack=queued_low and not queued_charge
 			low_drop=clampf(b.head.y-b.torso.y,.35,.9)
 			# ▼ + punch is a clean body shot; ▼▼ + punch goes deliberately below the belt.
@@ -474,13 +527,14 @@ func advance(b,input,now,emit):
 		elif queued_charge:
 			charge_w=0.0
 		queued_charge=false
+		queued_spin=false
 		queued=-1
 	if not regen and attack<0 and not charging_right: energy=minf(energy_limit(),energy+DT*(16 if blocking else 25)*profile.stamina)
 	# Double tap on the arrows: toward him behind the guard shoves him off, away hops back, up or down steps aside.
 	shove_t=maxf(0,shove_t-DT)
 	dash_cool=maxf(0,dash_cool-DT)
 	var tap:Vector2=input.get("double",Vector2.ZERO)
-	if tap and dash_cool<=0 and attack<0 and not stun and not hanging and rock_left<=0 and lost<=0 and not charging_right:
+	if tap and dash_cool<=0 and attack<0 and not spin_active and not stun and not hanging and rock_left<=0 and lost<=0 and not charging_right:
 		var toward=tap.normalized().dot(dir)
 		if toward>.5:
 			if input.block and gap<1.8 and energy>=8: shove(b,emit)
@@ -496,7 +550,7 @@ func advance(b,input,now,emit):
 	stamina_drive*=1.0-.24*exhaustion
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
-	var desired=move.limit_length()*(0.0 if stun else speed)
+	var desired=move.limit_length()*(0.0 if stun or spin_active or rope_drive_timer>0.0 else speed)
 	var braking=desired.dot(vel)<0 or desired.length_squared()<vel.length_squared()
 	leg_drive=move_toward(leg_drive,1.0 if desired and not braking else 0.0,DT*(10 if braking else 7))
 	var accel=20.0 if braking else lerpf(10,20,curve(leg_drive))
@@ -507,6 +561,25 @@ func advance(b,input,now,emit):
 	if attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
+	if rope_drive_timer>0.0:
+		rope_drive_timer=maxf(0.0,rope_drive_timer-DT)
+		if against_rope(rope_drive):
+			pos=pos.clamp(-LIMIT,LIMIT)
+			rope_drive=Vector2.ZERO
+			rope_drive_timer=0.0
+			vel=Vector2.ZERO
+			cancel_hands()
+			stagger_kind=1
+			stagger=0.0
+			hang=2.15
+			hang_cool=hang+HANG_REST
+			slow_hang_exit=true
+			guard=0.0
+			lost=0.0
+			emit.call("rope",self,true)
+		elif rope_drive_timer<=0.0:
+			rope_drive=Vector2.ZERO
+			vel*=.35
 	# Punching with a sideways direction held: throws it leaning off to that side.
 	var side_lean=Vector2.ZERO
 	if attack>=0 and move:
@@ -581,6 +654,8 @@ func shove(b,emit):
 func release_charge(now):
 	queued=1
 	queued_charge=charge_time+0.00001>=1.0 and charge_start_energy>CHARGE_MIN and energy>CHARGE_MIN
+	queued_forward_charge=charge_forward
+	charge_forward=false
 	until=now+(.5 if queued_charge else .24)   # outlasts a stun, so the blow is never lost
 	charging_right=false
 	charge_time=0.0
@@ -893,8 +968,13 @@ func pose(now,target_height):
 		fists[0]=fists[0].lerp(held,kn)
 		fists[1]=fists[1].lerp(xyz(pos+dir*.45+dir.orthogonal()*.2,.6),kn)
 		head+=xyz(dir*.1,-.28)*kn
+	if spin_active and spin_turn_started:
+		var spin_spread=curve(spin_elapsed/.09)*(1-curve((spin_elapsed-(SPIN_DURATION-.1))/.1))
+		fists[0]=fists[0].lerp(xyz(pos+dir*.06-dir.orthogonal()*.76,1.52),spin_spread)
+		fists[1]=fists[1].lerp(xyz(pos+dir*.06+dir.orthogonal()*.76,1.52),spin_spread)
 	if hang_w>0:
-		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
+		var shake=sin(now*17.0+id)*.055*hang_w
+		head+=xyz(rope_n*.27*hang_w+rope_n.orthogonal()*shake,-.17*hang_w+.035*sin(now*8.0)*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
 	clamp_gloves_to_ropes()
 
@@ -989,6 +1069,7 @@ func resolve(b,c,now,emit):
 	var parry=c.block and b.held<.21
 	var stamina_impact=.52+.68*pow(sat(fatigue/100.0),1.45)
 	var charged=charged_attack and h==1
+	var charged_forward=charged and charged_forward_attack
 	var precision=.78+.22*c.zone_scale
 	var impulse=(.88 if c.block else minf(5.2,[2.17,3.5,2.45][h]*stamina_impact*profile.power*precision*(1.34 if charged else 1.0)))*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
 	var power=POWER[h]*profile.power
@@ -1006,7 +1087,7 @@ func resolve(b,c,now,emit):
 		if charged:
 			# The super hook hammers through the guard: a third of its damage and a big
 			# bite out of stamina, parried or not.
-			b.hp=maxf(1,b.hp-lerpf(10.0,20.0,sat((profile.power-.82)/.48))*.3)
+			b.hp=maxf(1,b.hp-lerpf(10.0,20.0,sat((profile.power-.82)/.48))*(.36 if charged_forward else .3))
 			b.energy=maxf(0,b.energy-25)
 			b.pain=now
 			# The blow still comes through the gloves: rocked back a step, arms shaking.
@@ -1057,6 +1138,7 @@ func resolve(b,c,now,emit):
 			# Super hook: a fixed blow by the fighter's strength, 20 for the strongest (power 1.30)
 			# down to half of that for the weakest (.82).
 			power=lerpf(10.0,20.0,sat((profile.power-.82)/.48))
+			if charged_forward: power*=1.25
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
 		if hard and fatigue>=50.0:
 			b.hp=maxf(0,b.hp-power)
@@ -1108,6 +1190,8 @@ func resolve(b,c,now,emit):
 			b.daze=DAZE
 			b.vel+=dir*.5
 		b.attack=-1
+		b.spin_active=false
+		b.spin_turn_started=false
 		b.charged_attack=false
 		# Caught while loading up: the charge is gone and the wasted effort costs him stamina.
 		if b.charging_right or b.queued_charge:
@@ -1131,8 +1215,19 @@ func resolve(b,c,now,emit):
 		# The super hook whips his head round and throws him off his feet a step.
 		b.tilt_v*=2.3
 		b.lean_v+=4.5
-		if b.hp>0 and b.rock_left<=0: b.vel+=dir*2.2+dir.orthogonal()*1.2
-		if b.hp>0 and not b.floored:
+		if charged_forward and b.hp>0 and not b.floored:
+			b.rock_left=0.0
+			b.lost=0.0
+			b.rope_drive=dir.normalized()
+			b.rope_drive_timer=1.0
+			b.vel=b.rope_drive*11.5
+			b.stun=maxf(b.stun,.58)
+			b.daze=0.0
+			b.cancel_hands()
+			b.guard=0.0
+		elif b.hp>0 and b.rock_left<=0:
+			b.vel+=dir*2.2+dir.orthogonal()*1.2
+		if b.hp>0 and not b.floored and not charged_forward:
 			b.lost=1.0
 			b.lost_kind=randi()%3
 			b.cancel_hands()
@@ -1170,6 +1265,9 @@ func knock_down(push,hand=0,hit_force=0.0,head_hit=false):
 func get_up():
 	exhaustion=0.0
 	lost=0.0
+	rope_drive=Vector2.ZERO
+	rope_drive_timer=0.0
+	slow_hang_exit=false
 	if rope_down:
 		var stride=dir*.292+dir.orthogonal()*.2
 		feet=[xyz(pos-stride,0),xyz(pos+stride,0)]
@@ -1207,6 +1305,8 @@ func lean_recoil(b,impulse,h,block):
 
 func begin_fall(axis,ko):
 	cancel_hands()
+	rope_drive=Vector2.ZERO
+	rope_drive_timer=0.0
 	rock_left=0
 	hang=0
 	daze=0

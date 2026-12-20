@@ -8,7 +8,8 @@ signal selection_received(slot: int, fighter_index: int, ready: bool)
 signal pause_changed(paused: bool, seconds: float)
 
 const RELAY = "wss://grill-boxing-rooms.artemmelashych-bf5.workers.dev"
-const SNAPSHOT_INTERVAL = 1.0 / 20.0
+const SNAPSHOT_INTERVAL = 1.0 / 30.0
+var last_input := {}
 const PAUSE_LIMIT := 30.0
 
 var socket := WebSocketPeer.new()
@@ -36,7 +37,7 @@ var lobby_remaining := 30.0
 var heartbeat_clock := 0.0
 
 static func _empty_input() -> Dictionary:
-	return {"groin":false,"move":Vector2.ZERO,"hand":-1,"block":false,"hold_right":false,"release_right":false,"low":false,"double":Vector2.ZERO,"mash":false}
+	return {"groin":false,"move":Vector2.ZERO,"hand":-1,"block":false,"hold_right":false,"release_right":false,"low":false,"double":Vector2.ZERO,"spin":Vector2.ZERO,"mash":false}
 
 func connect_room(room_name: String, create: bool) -> bool:
 	var clean = room_name.strip_edges().to_lower()
@@ -96,10 +97,28 @@ func poll():
 	socket.poll()
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		was_open = true
+		# A phone can briefly miss its frame budget. Applying every queued old
+		# snapshot then makes it work through stale state and fall farther behind.
+		# Keep the newest state in each run, but still deliver control messages in
+		# order around it (pause, disconnect, lobby state, and so on).
+		var latest_state: Dictionary = {}
+		var has_latest_state := false
 		while socket.get_available_packet_count() > 0:
 			var packet = socket.get_packet().get_string_from_utf8()
 			var parsed = JSON.parse_string(packet)
-			if parsed is Dictionary: _on_message(parsed)
+			if not (parsed is Dictionary): continue
+			if parsed.get("type", "") == "state":
+				var incoming_state = parsed.get("data", {})
+				if incoming_state is Dictionary:
+					latest_state = incoming_state
+					has_latest_state = true
+				continue
+			if has_latest_state:
+				_on_message({"type":"state", "data":latest_state})
+				has_latest_state = false
+			_on_message(parsed)
+		if has_latest_state:
+			_on_message({"type":"state", "data":latest_state})
 	elif socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 		var timed_out = Time.get_ticks_msec() - connect_started > 8000
 		if was_open or timed_out:
@@ -109,7 +128,7 @@ func poll():
 			peer_left.emit()
 	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSING:
 		return
-	if peer_ready and ping_sent_at < 0 and Time.get_ticks_msec()-ping_clock>300:
+	if peer_ready and ping_sent_at == -1 and Time.get_ticks_msec()-ping_clock>300:
 		ping_sent_at=Time.get_ticks_msec()
 		_send({"type":"ping","id":ping_sent_at})
 
@@ -134,6 +153,7 @@ func _on_message(message: Dictionary):
 			in_bout = true
 			lobby_remaining = 30.0
 			snapshot_clock = 0.0
+			last_input = {}
 			start_received.emit()
 		"room_timeout":
 			close_room()
@@ -146,7 +166,7 @@ func _on_message(message: Dictionary):
 			var data = message.get("data", {})
 			if data is Dictionary:
 				remote_input = _unpack_input(data)
-				for key in ["hand", "release_right", "double", "groin", "mash"]:
+				for key in ["hand", "release_right", "double", "spin", "groin", "mash"]:
 					if remote_input[key] != _empty_input()[key]: remote_pulses[key] = remote_input[key]
 		"state":
 			var snapshot = message.get("data", {})
@@ -164,23 +184,29 @@ func _on_message(message: Dictionary):
 
 func take_remote_input() -> Dictionary:
 	var result = remote_input.duplicate()
-	for key in ["hand", "release_right", "double", "groin", "mash"]:
+	for key in ["hand", "release_right", "double", "spin", "groin", "mash"]:
 		result[key] = remote_pulses[key]
 	remote_pulses = _empty_input()
 	return result
 
 func send_input(command: Dictionary, dt: float):
 	if not active or not in_bout or host: return
+	input_clock += dt
+	if command == last_input and command.hand < 0 and not command.double and not command.release_right and input_clock < .1: return
+	last_input = command
+	input_clock = 0.0
 	_send({"type":"input","data":_pack_input(command)})
 
 func send_mash():
+	last_input = {}
 	if active and in_bout and not host: _send({"type":"input","data":{"mash":true}})
 
 func send_snapshot(bout, dt: float):
 	if not active or not in_bout or not host: return
 	snapshot_clock += dt
 	if snapshot_clock < SNAPSHOT_INTERVAL: return
-	snapshot_clock = 0.0
+	snapshot_clock = fmod(snapshot_clock, SNAPSHOT_INTERVAL)
+	if socket.get_current_outbound_buffered_amount() > 16384: return
 	_send({"type":"state","data":pack_bout(bout)})
 
 func request_start():
@@ -206,9 +232,12 @@ func send_selection(slot: int, fighter_index: int):
 
 func _send(message: Dictionary):
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.send_text(JSON.stringify(message))
+		socket.send_text(JSON.stringify(message,"",false))
 
 func close_room():
+	pause_used = false
+	pause_remaining = 0.0
+	lobby_remaining = 30.0
 	if socket.get_ready_state() != WebSocketPeer.STATE_CLOSED: socket.close()
 	active = false
 	peer_ready = false
@@ -223,7 +252,8 @@ func close_room():
 func _pack_input(command: Dictionary) -> Dictionary:
 	var move: Vector2 = command.get("move", Vector2.ZERO)
 	var double: Vector2 = command.get("double", Vector2.ZERO)
-	return {"groin":bool(command.get("groin",false)),"move":[move.x,move.y],"hand":int(command.get("hand",-1)),"block":bool(command.get("block",false)),"hold_right":bool(command.get("hold_right",false)),"release_right":bool(command.get("release_right",false)),"low":bool(command.get("low",false)),"double":[double.x,double.y],"mash":false}
+	var spin: Vector2 = command.get("spin", Vector2.ZERO)
+	return {"groin":bool(command.get("groin",false)),"move":[move.x,move.y],"hand":int(command.get("hand",-1)),"block":bool(command.get("block",false)),"hold_right":bool(command.get("hold_right",false)),"release_right":bool(command.get("release_right",false)),"low":bool(command.get("low",false)),"double":[double.x,double.y],"spin":[spin.x,spin.y],"mash":false}
 
 func _unpack_input(data: Dictionary) -> Dictionary:
 	var result = _empty_input()
@@ -236,8 +266,10 @@ func _unpack_input(data: Dictionary) -> Dictionary:
 	result.mash = bool(data.get("mash",false))
 	var move = data.get("move",[0.0,0.0])
 	var double = data.get("double",[0.0,0.0])
+	var spin = data.get("spin",[0.0,0.0])
 	if move is Array and move.size() >= 2: result.move = Vector2(float(move[0]),float(move[1]))
 	if double is Array and double.size() >= 2: result.double = Vector2(float(double[0]),float(double[1]))
+	if spin is Array and spin.size() >= 2: result.spin = Vector2(float(spin[0]),float(spin[1]))
 	return result
 
 func pack_bout(bout) -> Dictionary:

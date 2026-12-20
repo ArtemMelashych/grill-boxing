@@ -14,6 +14,8 @@ var touch_active=false
 # Arrows: the finger picks one of eight sectors (diagonals between the arms); a second tap on the
 # same arrow within DOUBLE_MS is a double tap (shove, hop back, step aside).
 var double=Vector2.ZERO
+var spin_tap=Vector2.ZERO
+var spin_tap_until=-1
 var last_tap=-1
 var last_tap_ms=-100000
 const DOUBLE_MS=320
@@ -29,7 +31,10 @@ func tapped(v):
 	var ms=Time.get_ticks_msec()
 	if s==last_tap and ms-last_tap_ms<DOUBLE_MS:
 		if s==2: groin_until=ms+GROIN_MS   # ▼▼: the next punch goes below the belt
-		else: double=Vector2.from_angle(s*PI/4)
+		else:
+			double=Vector2.from_angle(s*PI/4)
+			spin_tap=double
+			spin_tap_until=ms+550
 		last_tap=-1
 	else:
 		last_tap=s
@@ -52,6 +57,8 @@ func clear():
 	punch=-1
 	right_release=false
 	double=Vector2.ZERO
+	spin_tap=Vector2.ZERO
+	spin_tap_until=-1
 	groin_until=-100000
 	last_tap=-1
 	fingers.clear()
@@ -120,7 +127,10 @@ func sample():
 	# Down arrow held (straight down, not a diagonal) as the punch goes: it goes to the body.
 	var groin=punch>=0 and Time.get_ticks_msec()<groin_until
 	if groin: groin_until=-100000
-	var cmd={groin=groin,move=m,hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release,low=m.y>.6 and absf(m.x)<.45,double=double}
+	var spin=spin_tap if punch==1 and Time.get_ticks_msec()<spin_tap_until else Vector2.ZERO
+	if punch==1 and Time.get_ticks_msec()>=spin_tap_until: spin_tap=Vector2.ZERO
+	if spin: spin_tap=Vector2.ZERO
+	var cmd={groin=groin,move=m,hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release,low=m.y>.6 and absf(m.x)<.45,double=double,spin=spin}
 	punch=-1
 	right_release=false
 	double=Vector2.ZERO

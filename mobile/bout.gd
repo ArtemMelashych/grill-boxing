@@ -139,6 +139,24 @@ func move_referee():
 		referee_x=step.x
 		referee_z=step.y
 		return
+	# After a forward super sends a fighter into the ropes, the referee moves
+	# between them. The arena collision slows a direct rush, while a sidestep
+	# still leaves a lane for a follow-up punch.
+	var rope_hanger=null
+	for fighter in pair:
+		if fighter.hang>0.0 and fighter.slow_hang_exit and fighter.hp>0.0:
+			rope_hanger=fighter
+			break
+	if rope_hanger:
+		var attacker=pair[1-rope_hanger.id]
+		var toward=rope_hanger.pos.direction_to(attacker.pos)
+		if toward.length_squared()<.001: toward=-rope_hanger.dir
+		var spot=(rope_hanger.pos+toward*(rope_hanger.profile.body_radius+1.4)).clamp(Vector2(-3.55,-1.62),Vector2(3.55,1.35))
+		var step=current.move_toward(spot,DT*3.2)
+		referee_speed=current.distance_to(step)/DT
+		referee_x=step.x
+		referee_z=step.y
+		return
 	var middle=(pair[0].pos+pair[1].pos)*.5
 	var goal=current
 	var best=INF

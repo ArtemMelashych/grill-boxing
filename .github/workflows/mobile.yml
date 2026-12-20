@@ -155,6 +155,7 @@ jobs:
           mkdir -p site/classic
           if test -f site/index.html && ! test -f site/classic/index.html; then cp site/index.html site/classic/index.html; fi
           cp -a web/. site/
+          (cd site && node publish.cjs ../web)
           touch site/.nojekyll
           cd site
           git config user.name "github-actions[bot]"

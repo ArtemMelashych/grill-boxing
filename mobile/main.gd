@@ -306,6 +306,7 @@ func update_vision(dt):
 
 func _process(dt):
 	network.poll()
+	if network.in_bout and not network.host and game.phase!="pause": blend_guest(dt)
 	room_input.visible=flow_screen=="connect" and not network.active
 	if game.phase!="pause":
 		arena.update(game,dt,sound)
@@ -334,16 +335,58 @@ func online_status_changed(text: String, is_host: bool, is_ready: bool):
 		phase_changed()
 
 func online_start_received():
+	guest_targets.clear()
+	blend_left=0.0
 	flow_screen="bout"
 	player_index=0 if network.host else 1
 	game.begin()
 	phase_changed()
 	room_input.hide()
 
+const POSE_FIELDS = ["pos","slip","head","torso","y","bend","ext","wind","lean","tilt","walk","gait","guard","charge_w","hang_w","kneel","fall_pose","recovery","down","lift","hip_drive","shoulder_drive"]
+var guest_targets = []
+var blend_left = 0.0
+
+func capture_pose(fighter):
+	var pose = {}
+	for key in POSE_FIELDS: pose[key]=fighter.get(key)
+	pose.dir=fighter.dir
+	pose.feet=fighter.feet.duplicate()
+	pose.fists=fighter.fists.duplicate()
+	return pose
+
+func blend_guest(dt):
+	if blend_left<=0.0: return
+	var weight=minf(1.0,dt/blend_left)
+	blend_left=maxf(0.0,blend_left-dt)
+	for i in 2:
+		var fighter=game.pair[i]
+		var target=guest_targets[i]
+		fighter.dir=fighter.dir.slerp(target.dir,weight)
+		for key in POSE_FIELDS:
+			var value=fighter.get(key)
+			fighter.set(key,value.lerp(target[key],weight) if value is Vector2 or value is Vector3 else lerpf(value,target[key],weight))
+		for j in 2:
+			fighter.feet[j]=fighter.feet[j].lerp(target.feet[j],weight)
+			fighter.fists[j]=fighter.fists[j].lerp(target.fists[j],weight)
+
 func online_snapshot_received(snapshot: Dictionary):
-	if not network.host:
-		network.apply_bout(game,snapshot)
-		hud.queue_redraw()
+	if network.host or not network.in_bout or network.pause_remaining>0: return
+	var phase=game.phase
+	var previous_time=game.now
+	var before=[capture_pose(game.pair[0]),capture_pose(game.pair[1])]
+	network.apply_bout(game,snapshot)
+	blend_left=0.0
+	if phase!=game.phase:
+		publish_phase()
+		pace()
+		sound.pause_audio(game.phase=="pause")
+	elif game.now>previous_time and game.now-previous_time<.12:
+		guest_targets=[capture_pose(game.pair[0]),capture_pose(game.pair[1])]
+		blend_left=NetPlay.SNAPSHOT_INTERVAL
+		for i in 2:
+			for key in before[i]: game.pair[i].set(key,before[i][key])
+	hud.queue_redraw()
 
 func online_peer_left():
 	flow_screen="connect"
