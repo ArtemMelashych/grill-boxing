@@ -378,7 +378,23 @@ func arrows_and_foul_tests():
 	check(resumed,"bout goes on after a low blow")
 	check(g.phase=="end" and g.dq and g.winner==1,"second low blow disqualifies")
 
+func bot_foul_tests():
+	# Once the bot has fouled, it throws no more body punches, so it can never foul twice.
+	for level in 3:
+		var g=fight_at(1.4)
+		var b=preload("res://bot.gd").new()
+		b.reset(level,7)
+		g.pair[1].fouls=1
+		var low=0
+		for i in 6000:
+			var cmd=b.sample(g)
+			if cmd.get("low",false): low+=1
+			g.tick([frame(),cmd])
+			if g.phase!="fight": break
+		check(low==0,"bot never goes low after a foul")
+
 func _initialize():
+	bot_foul_tests()
 	arrows_and_foul_tests()
 	combo_and_evade_tests()
 	last_hp_tests()

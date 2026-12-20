@@ -171,7 +171,8 @@ func sample(game):
 		elif me.energy<18 and dist<1.6 and level>0 and rng.randf()<.25: tap=-axis
 		if edge and movement.dot(me.pos)>0: movement=across
 		movement=movement.limit_length()*PACE[level]
-	var cmd={move=movement,hand=hand,block=blocking,low=hand>=0 and rng.randf()<BODY[level],double=tap}
+	# After one low blow he stays off the body for the rest of the bout: never a second foul, on any level.
+	var cmd={move=movement,hand=hand,block=blocking,low=hand>=0 and me.fouls==0 and rng.randf()<BODY[level],double=tap}
 	tap=Vector2.ZERO
 	return cmd
 
