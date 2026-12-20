@@ -52,7 +52,7 @@ func drag_end():
 
 # Swipe left brings the next fighter in from the right, and the other way round.
 func swipe(d):
-	var i=game.select
+	var i=app.player_index if app.network.active and app.flow_screen=="fighters" else game.select
 	if i>1: return
 	app.action("pick%d:%d"%[i,game.picks[i]+d])
 	card_anim=float(d)
@@ -68,7 +68,7 @@ func draw_select():
 	var t=Time.get_ticks_msec()
 	card_anim*=exp(-minf(.1,(t-card_clock)/1000.0)*10)
 	card_clock=t
-	var i=game.select
+	var i=app.player_index if app.network.active and app.flow_screen=="fighters" else game.select
 	var col=BLUE if i==0 else RED
 	var prof=game.roster[game.picks[i]]
 	var k=clampi(prof.model_index,0,3)
@@ -84,7 +84,10 @@ func draw_select():
 	var y=r.position.y
 	var pad_x=r.position.x+30*s
 	var right=r.end.x-30*s
-	txt("ШАГ %d / 2  •  %s"%[i+1,"ВЫБЕРИ БОЙЦА" if i==0 else "ВЫБЕРИ СОПЕРНИКА"],mx,y+30*s,roundi(17*s),LIGHT)
+	var pick_title="ВЫБЕРИ СВОЕГО БОЙЦА" if app.network.active else ("ШАГ %d / 2  •  %s"%[i+1,"ВЫБЕРИ БОЙЦА" if i==0 else "ВЫБЕРИ СОПЕРНИКА"])
+	txt(pick_title,mx,y+30*s,roundi(17*s),LIGHT)
+	if app.network.active:
+		txt("До старта: %d сек"%ceili(app.network.lobby_remaining),mx,y+53*s,roundi(14*s),GOLD,false)
 	txt(game.label(i),mx,y+78*s,roundi(50*s),GOLD,true,roundi(6*s))
 	var role_w=bold.get_string_size(ROLES[k],HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(17*s)).x+36*s
 	panel(Rect2(mx-role_w*.5,y+112*s,role_w,32*s),col,10)
@@ -112,7 +115,9 @@ func draw_select():
 	ltxt("Зажми  П  на 1 секунду и отпусти",sig.position.x+18*s,sig.position.y+46*s,roundi(14*s),LIGHT,false)
 	rtxt("%d урона"%roundi(damage),sig.end.x-18*s,sig.position.y+33*s,roundi(22*s))
 	var by=r.end.y-52*s
-	if i==0:
+	if app.network.active:
+		btn("next","ГОТОВО",mx,by,cw-60*s,66*s,GOLD,INK,roundi(30*s))
+	elif i==0:
 		btn("next","ДАЛЕЕ",mx,by,cw-60*s,66*s,GOLD,INK,roundi(30*s))
 	else:
 		btn("back","НАЗАД",r.position.x+30*s+70*s,by,140*s,66*s,Color("242d48"),MILK,roundi(22*s))
@@ -200,12 +205,13 @@ func click(p):
 
 func draw_corner(i,choosing):
 	var a=game.pair[i]
-	var col=BLUE if not i else RED
+	var local=i==app.player_index
+	var col=BLUE if local else RED
 	var w=minf(445,area.size.x*.349)
 	var x=area.position.x if not i else area.end.x-w
 	var y=area.position.y
 	panel(Rect2(x,y,w,92),Color("10162bea"),18,Color(col,0.82),2)
-	var role="ВЫ" if not i else "БОТ"
+	var role="ВЫ" if local else "СОП."
 	panel(Rect2(x+12,y+11,65,27),col,9)
 	txt(role,x+44,y+24,15)
 	txt(game.label(i),x+w*.49,y+25,21)
@@ -380,6 +386,15 @@ func draw_frame():
 		draw_rect(Rect2(Vector2.ZERO,size),INK)
 		txt("Поверните телефон",x,center,40,GOLD)
 		return
+	if app.flow_screen=="mode":
+		draw_mode()
+		return
+	if app.flow_screen=="connect":
+		draw_connect()
+		return
+	if app.flow_screen=="fighters" and app.network.active and game.phase=="intro" and game.select>=2:
+		draw_online_ready()
+		return
 	if game.phase=="intro" and game.select<2:
 		draw_select()
 		return
@@ -396,15 +411,19 @@ func draw_frame():
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down","foul"]:
-		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
+		if app.network.in_bout and app.network.pause_used:
+			panel(Rect2(x+114,y+3,60,62),Color("20263b99"),15,Color("ffffff33"),1)
+			txt("II",x+144,y+34,26,Color("ffffff77"))
+		else:
+			btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
 		draw_cameo()   # under the pad: the chef peeks out from behind the buttons
 		fade=.5 if game.phase!="count" else 1.0
-		if playing or game.phase=="foul" or (game.phase=="down" and game.downed==1): draw_pad()
+		if playing or game.phase=="foul" or (game.phase=="down" and game.downed!=app.player_index): draw_pad()
 		fade=1.0
 		var counting=game.phase=="down"
 		if game.pop:
 			txt(game.pop,x,center-70 if counting else (center if game.phase=="count" else y+170),78 if game.phase=="count" or (counting and game.pop.length()<3) else 45,GOLD,true,12)
-		if counting and game.downed==0:   # stays up, solid red, while he gets to his feet
+		if counting and game.downed==app.player_index:   # stays up, solid red, while he gets to his feet
 			# Get-up: tap the big button; the bar shows how close you are.
 			draw_getup(Vector2(x,center+80),74.0)
 			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
@@ -423,6 +442,8 @@ func draw_frame():
 	panel(Rect2(x-w*.5,cy-h*.5,w,h),Color("0d1228f3"),26,Color("f5cb7277"),2)
 	if paused:
 		txt("ПАУЗА",x,cy-101,46,GOLD)
+		if app.network.in_bout and app.network.pause_remaining>0.0:
+			txt("Осталось %d сек"%ceili(app.network.pause_remaining),x,cy-66,18,LIGHT,false)
 		btn("start","ПРОДОЛЖИТЬ",x,cy-22,344,66,GOLD,INK,26)
 		btn("menu","В меню",x,cy+63,344,54)
 	else:
@@ -460,7 +481,8 @@ func draw_frame():
 			btn("back","НАЗАД",x-row*.5+70,cy+61,140,76,Color("242d48"),MILK,24)
 			start_w=row-152.0
 			start_x=x+row*.5-start_w*.5
-		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",start_x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,start_w if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
+		var start_label="НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ"
+		btn("start",start_label,start_x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,start_w if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
 	var labels=["ЗВУК ВКЛ" if app.sound.on else "ЗВУК ВЫКЛ","КОММЕНТ. ВКЛ" if app.sound.commentary else "КОММЕНТ. ВЫКЛ","РЕФЕРИ ВКЛ" if app.arena.referee_enabled else "РЕФЕРИ ВЫКЛ","ЭКОНОМИЯ" if app.arena.low else "ГРАФИКА HDR","ПОЛНЫЙ ЭКРАН"]
 	var actions=["sound","comment","referee","quality","full"]
 	var count=4
@@ -470,3 +492,52 @@ func draw_frame():
 	for j in count:
 		var selected=(j==0 and app.sound.on) or (j==1 and app.sound.commentary) or (j==2 and app.arena.referee_enabled) or (j==3 and not app.arena.low)
 		btn(actions[j],labels[j],x+(j-(count-1)*.5)*(tile_w+gap),bottom-30,tile_w,55,Color("11182db8"),MILK,clampi(roundi(tile_w*.092),15,18),selected)
+
+func draw_mode():
+	var x=area.get_center().x
+	var cy=area.get_center().y
+	var w=minf(760.0,area.size.x-32.0)
+	var h=minf(420.0,area.size.y-32.0)
+	panel(Rect2(x-w*.5,cy-h*.5,w,h),Color("0d1228ee"),28,Color("f5cb7277"),2)
+	txt("GRILL BOXING",x,cy-h*.5+60,roundi(clampf(w*.065,34,52)),GOLD,true,6)
+	txt("ВЫБЕРИТЕ РЕЖИМ ИГРЫ",x,cy-h*.5+116,roundi(clampf(w*.032,19,25)),LIGHT)
+	var bw=minf(300.0,(w-54.0)*.5)
+	var gap=18.0
+	var by=cy+12
+	btn("mode_single","ОДИНОЧНАЯ ИГРА",x-(bw+gap)*.5,by,bw,92,GOLD,INK,roundi(clampf(bw*.075,20,26)))
+	btn("mode_online","ИГРА ПО СЕТИ",x+(bw+gap)*.5,by,bw,92,BLUE,MILK,roundi(clampf(bw*.075,20,26)))
+	txt("Один игрок против бота",x-(bw+gap)*.5,by+72,16,LIGHT,false)
+	txt("Комната с другом по коду",x+(bw+gap)*.5,by+72,16,LIGHT,false)
+
+func draw_connect():
+	var x=area.get_center().x
+	var cy=area.get_center().y
+	var w=minf(620.0,area.size.x-32.0)
+	var h=minf(360.0,area.size.y-32.0)
+	panel(Rect2(x-w*.5,cy-h*.5,w,h),Color("0d1228ee"),26,Color("f5cb7277"),2)
+	txt("ОНЛАЙН-БОЙ",x,cy-h*.5+52,roundi(clampf(w*.055,28,40)),GOLD,true,5)
+	if app.network.active:
+		txt(app.online_status_text,x,cy-26,roundi(clampf(w*.028,17,22)),LIGHT)
+		if app.network.peer_ready:
+			txt("До старта: %d сек"%ceili(app.network.lobby_remaining),x,cy+18,18,MILK,false)
+		btn("online_back","ОТМЕНА",x,cy+82,minf(300,w-48),62,Color("242d48"),MILK,22)
+	else:
+		txt("Введите один общий код комнаты",x,cy-76,roundi(clampf(w*.028,17,22)),LIGHT)
+		btn("online_create","СОЗДАТЬ КОМНАТУ",x-w*.23,cy+50,minf(250,w*.42),58,GOLD,INK,20)
+		btn("online_join","ПОДКЛЮЧИТЬСЯ",x+w*.23,cy+50,minf(250,w*.42),58,BLUE,MILK,20)
+		btn("online_back","НАЗАД",x,cy+124,180,48,Color("242d48"),MILK,18)
+func draw_online_ready():
+	var x=area.get_center().x
+	var cy=area.get_center().y
+	var w=minf(620.0,area.size.x-32.0)
+	var h=minf(330.0,area.size.y-32.0)
+	panel(Rect2(x-w*.5,cy-h*.5,w,h),Color("0d1228ee"),26,Color("f5cb7277"),2)
+	txt("БОЕЦ ВЫБРАН",x,cy-h*.5+54,roundi(clampf(w*.055,28,40)),GOLD,true,5)
+	txt(game.label(app.player_index),x,cy-h*.5+112,roundi(clampf(w*.07,36,52)),MILK)
+	var all_ready=app.network.host and app.network.remote_fighter_ready
+	var status="Оба бойца готовы" if all_ready else "Ждём, пока соперник выберет бойца…"
+	txt(status,x,cy-5,roundi(clampf(w*.028,17,22)),LIGHT)
+	if app.network.host:
+		btn("start","НАЧАТЬ БОЙ" if all_ready else "ЖДЁМ СОПЕРНИКА",x,cy+88,minf(420,w-48),72,GOLD,INK,roundi(clampf(w*.05,22,32)))
+	else:
+		txt("Хост начнёт бой, когда оба будут готовы",x,cy+90,roundi(clampf(w*.024,15,19)),LIGHT,false)

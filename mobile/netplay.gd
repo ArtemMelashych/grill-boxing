@@ -1,0 +1,306 @@
+extends Node
+
+signal status_changed(text: String, host: bool, is_ready: bool)
+signal start_received
+signal snapshot_received(snapshot: Dictionary)
+signal peer_left
+signal selection_received(slot: int, fighter_index: int, ready: bool)
+signal pause_changed(paused: bool, seconds: float)
+
+const RELAY = "wss://grill-boxing-rooms.artemmelashych-bf5.workers.dev"
+const SNAPSHOT_INTERVAL = 1.0 / 20.0
+const PAUSE_LIMIT := 30.0
+
+var socket := WebSocketPeer.new()
+var active := false
+var host := false
+var room := ""
+var peer_ready := false
+var in_bout := false
+var status := ""
+var remote_input: Dictionary = _empty_input()
+var remote_pulses: Dictionary = _empty_input()
+var snapshot_clock := 0.0
+var input_clock := 0.0
+var was_open := false
+var connect_started := 0
+var ping_ms := -1
+var ping_sent_at := -1
+var ping_clock := 0
+var local_fighter_ready := false
+var remote_fighter_ready := false
+var _property_cache := {}
+var pause_used := false
+var pause_remaining := 0.0
+var lobby_remaining := 30.0
+var heartbeat_clock := 0.0
+
+static func _empty_input() -> Dictionary:
+	return {"groin":false,"move":Vector2.ZERO,"hand":-1,"block":false,"hold_right":false,"release_right":false,"low":false,"double":Vector2.ZERO,"mash":false}
+
+func connect_room(room_name: String, create: bool) -> bool:
+	var clean = room_name.strip_edges().to_lower()
+	var allowed = RegEx.new()
+	allowed.compile("^[a-z0-9_-]{3,16}$")
+	if not allowed.search(clean):
+		_set_status("Имя: 3–16 латинских букв, цифр, _ или -")
+		return false
+	close_room()
+	room = clean
+	host = create
+	active = true
+	peer_ready = false
+	ping_ms = -1
+	ping_sent_at = -1
+	ping_clock = Time.get_ticks_msec()
+	local_fighter_ready = false
+	remote_fighter_ready = false
+	in_bout = false
+	was_open = false
+	connect_started = Time.get_ticks_msec()
+	remote_input = _empty_input()
+	remote_pulses = _empty_input()
+	socket = WebSocketPeer.new()
+	var action = "create" if create else "join"
+	var error = socket.connect_to_url(RELAY + "/room/" + clean.uri_encode() + "/" + action)
+	if error != OK:
+		active = false
+		_set_status("Не удалось начать подключение (%d)"%error)
+		return false
+	_set_status("Подключаемся к комнате «%s»…"%clean)
+	return true
+
+func _set_status(text: String):
+	status = text
+	status_changed.emit(text, host, peer_ready)
+
+func poll():
+	if not active: return
+	var frame_dt := get_process_delta_time()
+	if peer_ready and not in_bout:
+		lobby_remaining = maxf(0.0, lobby_remaining-frame_dt)
+		if lobby_remaining <= 0.0:
+			close_room()
+			_set_status("Время комнаты истекло")
+			peer_left.emit()
+			return
+	if pause_remaining > 0.0:
+		pause_remaining = maxf(0.0, pause_remaining-frame_dt)
+		if pause_remaining <= 0.0:
+			_send({"type":"pause_state","active":false})
+			pause_changed.emit(false, 0.0)
+	heartbeat_clock += frame_dt
+	if heartbeat_clock >= 5.0:
+		heartbeat_clock = 0.0
+		_send({"type":"heartbeat"})
+	socket.poll()
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		was_open = true
+		while socket.get_available_packet_count() > 0:
+			var packet = socket.get_packet().get_string_from_utf8()
+			var parsed = JSON.parse_string(packet)
+			if parsed is Dictionary: _on_message(parsed)
+	elif socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		var timed_out = Time.get_ticks_msec() - connect_started > 8000
+		if was_open or timed_out:
+			active = false
+			in_bout = false
+			_set_status("Связь потеряна" if was_open else "Комната не найдена или имя уже занято. Проверьте имя и интернет.")
+			peer_left.emit()
+	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSING:
+		return
+	if peer_ready and ping_sent_at < 0 and Time.get_ticks_msec()-ping_clock>300:
+		ping_sent_at=Time.get_ticks_msec()
+		_send({"type":"ping","id":ping_sent_at})
+
+func _on_message(message: Dictionary):
+	match message.get("type", ""):
+		"connected":
+			socket.send_text(JSON.stringify({"type":"ready"}))
+			_set_status("Комната «%s»: %s. Ждём второго игрока…"%[room,"создана" if host else "подключились"])
+		"peer_connected":
+			_set_status("Игрок подключён. Проверяем связь…")
+		"room_ready":
+			peer_ready = true
+			ping_clock=Time.get_ticks_msec()
+			_set_status("Оба игрока подключены. Проверяю ping…")
+		"pong":
+			var sent=int(message.get("id",-1))
+			if sent>=0 and sent==ping_sent_at:
+				ping_ms=maxi(0,Time.get_ticks_msec()-sent)
+				ping_sent_at=-2
+				_set_status("Связь проверена · ping %d мс"%ping_ms)
+		"start":
+			in_bout = true
+			lobby_remaining = 30.0
+			snapshot_clock = 0.0
+			start_received.emit()
+		"room_timeout":
+			close_room()
+			_set_status("Время на выбор бойца и старт вышло")
+			peer_left.emit()
+		"pause_state":
+			pause_remaining = PAUSE_LIMIT if bool(message.get("active", false)) else 0.0
+			pause_changed.emit(pause_remaining > 0.0, pause_remaining)
+		"input":
+			var data = message.get("data", {})
+			if data is Dictionary:
+				remote_input = _unpack_input(data)
+				for key in ["hand", "release_right", "double", "groin", "mash"]:
+					if remote_input[key] != _empty_input()[key]: remote_pulses[key] = remote_input[key]
+		"state":
+			var snapshot = message.get("data", {})
+			if snapshot is Dictionary: snapshot_received.emit(snapshot)
+		"selection":
+			lobby_remaining = 30.0
+			selection_received.emit(int(message.get("slot", 0)), int(message.get("fighter", 0)), bool(message.get("ready", false)))
+		"peer_disconnected":
+			peer_ready = false
+			in_bout = false
+			_set_status("Соперник отключился")
+			peer_left.emit()
+		"error":
+			_set_status("Сервер отклонил действие: %s"%message.get("code", "ошибка"))
+
+func take_remote_input() -> Dictionary:
+	var result = remote_input.duplicate()
+	for key in ["hand", "release_right", "double", "groin", "mash"]:
+		result[key] = remote_pulses[key]
+	remote_pulses = _empty_input()
+	return result
+
+func send_input(command: Dictionary, dt: float):
+	if not active or not in_bout or host: return
+	_send({"type":"input","data":_pack_input(command)})
+
+func send_mash():
+	if active and in_bout and not host: _send({"type":"input","data":{"mash":true}})
+
+func send_snapshot(bout, dt: float):
+	if not active or not in_bout or not host: return
+	snapshot_clock += dt
+	if snapshot_clock < SNAPSHOT_INTERVAL: return
+	snapshot_clock = 0.0
+	_send({"type":"state","data":pack_bout(bout)})
+
+func request_start():
+	if active and host and peer_ready and ping_ms>=0 and local_fighter_ready and remote_fighter_ready:
+		_send({"type":"start"})
+		in_bout = true
+		lobby_remaining = 30.0
+
+func request_pause() -> bool:
+	if not active or not in_bout or pause_used or pause_remaining > 0.0: return false
+	pause_used = true
+	_send({"type":"pause_request"})
+	return true
+
+func send_resume():
+	if not active or not in_bout: return
+	_send({"type":"pause_state","active":false} if host else {"type":"resume_request"})
+
+func send_selection(slot: int, fighter_index: int):
+	local_fighter_ready = true
+	lobby_remaining = 30.0
+	_send({"type":"selection","slot":slot,"fighter":fighter_index,"ready":true})
+
+func _send(message: Dictionary):
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		socket.send_text(JSON.stringify(message))
+
+func close_room():
+	if socket.get_ready_state() != WebSocketPeer.STATE_CLOSED: socket.close()
+	active = false
+	peer_ready = false
+	ping_ms = -1
+	in_bout = false
+	local_fighter_ready = false
+	remote_fighter_ready = false
+	host = false
+	room = ""
+	was_open = false
+
+func _pack_input(command: Dictionary) -> Dictionary:
+	var move: Vector2 = command.get("move", Vector2.ZERO)
+	var double: Vector2 = command.get("double", Vector2.ZERO)
+	return {"groin":bool(command.get("groin",false)),"move":[move.x,move.y],"hand":int(command.get("hand",-1)),"block":bool(command.get("block",false)),"hold_right":bool(command.get("hold_right",false)),"release_right":bool(command.get("release_right",false)),"low":bool(command.get("low",false)),"double":[double.x,double.y],"mash":false}
+
+func _unpack_input(data: Dictionary) -> Dictionary:
+	var result = _empty_input()
+	result.groin = bool(data.get("groin",false))
+	result.hand = int(data.get("hand",-1))
+	result.block = bool(data.get("block",false))
+	result.hold_right = bool(data.get("hold_right",false))
+	result.release_right = bool(data.get("release_right",false))
+	result.low = bool(data.get("low",false))
+	result.mash = bool(data.get("mash",false))
+	var move = data.get("move",[0.0,0.0])
+	var double = data.get("double",[0.0,0.0])
+	if move is Array and move.size() >= 2: result.move = Vector2(float(move[0]),float(move[1]))
+	if double is Array and double.size() >= 2: result.double = Vector2(float(double[0]),float(double[1]))
+	return result
+
+func pack_bout(bout) -> Dictionary:
+	var game_data = _pack_object(bout, ["pair", "roster", "rng"])
+	var fighters: Array = []
+	for fighter in bout.pair: fighters.append(_pack_object(fighter, ["profile"]))
+	return {"game":game_data,"fighters":fighters}
+
+func apply_bout(bout, snapshot: Dictionary):
+	var game_data = snapshot.get("game", {})
+	if game_data is Dictionary: _apply_object(bout, game_data, ["pair", "roster", "rng"])
+	for i in mini(2, snapshot.get("fighters", []).size()):
+		var profile_index = clampi(int(bout.picks[i]), 0, bout.roster.size()-1)
+		bout.pair[i].profile = bout.roster[profile_index]
+		_apply_object(bout.pair[i], snapshot.fighters[i], ["profile"])
+
+func _pack_object(object, excluded: Array) -> Dictionary:
+	var data = {}
+	var script_resource = object.get_script()
+	var cache_key := (str(script_resource.resource_path) if script_resource else str(object.get_class())) + "|" + ",".join(excluded)
+	if not _property_cache.has(cache_key):
+		var keys: Array[String] = []
+		for property in object.get_property_list():
+			if int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and property.name not in excluded:
+				keys.append(property.name)
+		_property_cache[cache_key] = keys
+	for key in _property_cache[cache_key]:
+		var value = _encode(object.get(key))
+		if value != null: data[key] = value
+	return data
+
+func _apply_object(object, data: Dictionary, excluded: Array):
+	for key in data:
+		if key in excluded: continue
+		var value = _decode(data[key])
+		if value != null: object.set(key, value)
+
+func _encode(value):
+	if value is Vector2: return {"$v2":[value.x,value.y]}
+	if value is Vector3: return {"$v3":[value.x,value.y,value.z]}
+	if value is Color: return {"$color":[value.r,value.g,value.b,value.a]}
+	if value is float and not is_finite(value): return null
+	if value == null or value is bool or value is int or value is float or value is String: return value
+	if value is Array:
+		var result=[]
+		for item in value: result.append(_encode(item))
+		return result
+	if value is Dictionary:
+		var result={}
+		for key in value: result[str(key)] = _encode(value[key])
+		return result
+	return null
+
+func _decode(value):
+	if value is Array:
+		var result=[]
+		for item in value: result.append(_decode(item))
+		return result
+	if value is Dictionary:
+		if value.has("$v2"): return Vector2(float(value["$v2"][0]),float(value["$v2"][1]))
+		if value.has("$v3"): return Vector3(float(value["$v3"][0]),float(value["$v3"][1]),float(value["$v3"][2]))
+		if value.has("$color"): return Color(float(value["$color"][0]),float(value["$color"][1]),float(value["$color"][2]),float(value["$color"][3]))
+		var result={}
+		for key in value: result[key] = _decode(value[key])
+		return result
+	return value
