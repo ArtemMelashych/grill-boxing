@@ -118,6 +118,13 @@ func more_tests():
 	pad.touch(5,pad.centers[1],false,true)
 	cmd=pad.sample()
 	check(cmd.hand==1 and cmd.release_right,"hook thrown on release")
+	pad.touch(5,pad.centers[1],true,true)
+	var cancel=InputEventScreenTouch.new()
+	cancel.index=5
+	cancel.canceled=true
+	pad.handle(cancel,true)
+	cmd=pad.sample()
+	check(cmd.hand==-1 and not cmd.hold_right and not cmd.release_right,"cancel touch without firing")
 	pad.clear()
 	check(not pad.sample().move,"release")
 	var frames=preload("res://commands.gd").new()
@@ -175,7 +182,8 @@ func knockdown_tests():
 	g.pair[0].pos.x=-.75
 	g.pair[1].pos.x=.75
 	var names=[]
-	g.event.connect(func(k,_b,_s): if k=="hit": names.append(g.pair[0].combo_name))
+	var striker=g.pair[0]
+	g.event.connect(func(k,_b,_s): if k=="hit": names.append(striker.combo_name))
 	for n in 140:
 		g.pair[1].pos=Vector2(.75,0)
 		g.tick([frame(Vector2.ZERO,0 if n==0 else (1 if n>=30 and n<40 else -1)),frame()])
@@ -195,7 +203,62 @@ func knockdown_tests():
 	for n in 400: g.tick(idle)
 	check(g.pair[1].hang==0 and g.pair[1].hang_w==0,"pushes off the ropes")
 
+func recovery_tests():
+	var g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	for fighter in g.pair:
+		for health in [100,50,40,30,10,3,2,1,.4]:
+			fighter.hp=health
+			fighter.energy=0
+			fighter.pain=g.now
+			for i in 650: fighter.advance(g.pair[1-fighter.id],frame(),g.now,g.notify)
+			check(is_equal_approx(fighter.energy,clampf(health+50,51,100)),["limit",health])
+	g.reset(true)
+	check(is_equal_approx(g.pair[0].energy,74.4),"round recovery limit")
+	var victim=g.pair[1]
+	victim.hp=0
+	victim.launch(Vector2.RIGHT,15,1)
+	var peaks=[0,0]
+	var climbing=[false,false]
+	for i in 320:
+		var before=[victim.heel_height(0),victim.heel_height(1)]
+		victim.fly(g.notify)
+		if not victim.landed: continue
+		for j in 2:
+			var up=victim.heel_height(j)>before[j]
+			if up and not climbing[j]: peaks[j]+=1
+			climbing[j]=up
+			if victim.shoe_release[j]>=0 and (peaks[j]!=2 or victim.heel_height(j)>0):
+				check(false,"early boot release")
+				return
+	check(peaks==[2,2] and victim.shoe_release.min()>0,"boots release after two bounces")
+
+func last_hp_tests():
+	var g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	var a=g.pair[0]
+	var b=g.pair[1]
+	a.hp=1
+	a.energy=51
+	b.energy=51
+	a.pain=g.now
+	for i in 65: g.tick([frame(),frame()])
+	check(a.exhaustion==1 and b.exhaustion==0 and a.slip.length()>.05,"sway at one HP")
+	g.tick([frame(Vector2.ZERO,0),frame(Vector2.ZERO,0)])
+	for i in 12: g.tick([frame(),frame()])
+	check(a.attack==0 and a.t<b.t,"slower jab at one HP")
+	for i in 100: g.tick([frame(),frame()])
+	for i in 28: g.tick([frame(Vector2.ZERO,-1,true),frame()])
+	check(a.guard>.9,"can defend at one HP")
+	a.hp=2
+	for i in 60: g.tick([frame(),frame()])
+	check(a.exhaustion==0,"balance restored")
+
 func _initialize():
+	last_hp_tests()
+	recovery_tests()
 	more_tests()
 	for h in 2:
 		for dist in [1.435,1.6,1.9,2.0]:

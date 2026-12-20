@@ -15,7 +15,10 @@ func run():
 	await shot("menu")
 	app.game.choose(0,2)
 	app.game.choose(1,0)
-	app.game.select=2
+	app.action("next")
+	await shot("opponent")
+	app.action("next")
+	await shot("difficulty")
 	app.action("start")
 	app.game.phase="fight"
 	app.game.pop=""
@@ -26,6 +29,29 @@ func run():
 	await shot("fight")
 	app.arena.quality(true)
 	await shot("low")
+	app.set_physics_process(false)
+	app.game.pair[1].hp=1
+	app.game.pair[1].energy=app.game.pair[1].energy_limit()
+	app.update_vision(1.0)
+	assert(not app.vision.visible)
+	for hp in [3,2,1]:
+		var player=app.game.pair[0]
+		player.hp=hp
+		player.energy=player.energy_limit()
+		app.update_vision(1.0)
+		assert(app.vision.visible and app.vision_strength==app.VISION_LEVELS[hp])
+		await shot("vision%d"%hp)
+	app.action("pause")
+	assert(not app.vision.visible)
+	await shot("paused")
+	app.action("pause")
+	app.update_vision(1.0)
+	assert(app.vision.visible)
+	app.game.pair[0].hp=3.01
+	app.update_vision(1.0)
+	assert(not app.vision.visible)
+	app.game.finish(0,true)
+	await shot("result")
 	for p in app.sound.get_children(): p.stop()
 	app.sound.on=false
 	await create_timer(.15).timeout

@@ -24,7 +24,6 @@ var fall_nudge=Vector2.ZERO
 var shoe_release=[-1.0,-1.0]
 var shoe_origin=[null,null]
 var heel_impact_delay=.11
-var second_kick_start=-1.0
 var landing_energy=0.0
 var rope_deflection=Vector2.ZERO
 
@@ -38,24 +37,24 @@ func rebound_height(speed):
 	var velocity=speed*clampf(sqrt(landing_energy),.84,1.12)
 	return maxf(0,age*(velocity-4.905*age))
 
+func heel_speed(j):
+	return (1.52 if j==support else 1.85)*(sqrt(2.0) if floored else 2.0)*clampf(sqrt(landing_energy),.84,1.12)
+
 func heel_height(j):
 	if not landed:
 		var release=.36 if j==support else .27
 		var phase=sat((fall_pose-release)/(1-release))
-		return .22*curve(phase/.64)*(1-phase*phase)
-	var scale=sqrt(2.0) if floored else 2.0
-	var speed=(1.52 if j==support else 1.85)*scale
-	var height=rebound_height(speed) if down-land_time>=heel_impact_delay else 0.0
-	if landed and down-land_time<heel_impact_delay:
-		var age=down-land_time
-		var progress=sat(age/heel_impact_delay)
-		height=.22*(1-progress)*(1-progress)
-	if second_kick_start>=0 and not floored:
-		var age=down-second_kick_start
-		if age>0:
-			var second_speed=speed*sqrt(landing_energy)*.5
-			height+=maxf(0,age*(second_speed-4.905*age))
-	return height
+		return .22*curve(phase/.64)
+	if recovery>0 or rope_down: return 0.0
+	var age=down-land_time
+	if age<heel_impact_delay:
+		return .22*(1-pow(age/heel_impact_delay,2))
+	age-=heel_impact_delay
+	var speed=heel_speed(j)
+	if not floored and age>=speed/4.905:
+		age-=speed/4.905
+		speed*=sqrt(.5)
+	return maxf(0,age*(speed-4.905*age))
 
 func head_rebound():
 	return rebound_height(1.25)
@@ -65,6 +64,7 @@ var rope_load=0.0
 var fall_length = .68
 var support = 0
 var rock_turn = 0.0
+var exhaustion=0.0
 var windup = 0.0
 var hook_level=0.0
 var shoulder_drive=0.0
@@ -98,6 +98,9 @@ var vel := Vector2.ZERO
 var slip := Vector2.ZERO
 var hp := 100.0
 var energy := 100.0
+
+func energy_limit() -> float:
+	return clampf(50.0+hp,51.0,100.0)
 var damage := [0.0,0.0]
 var received := 0
 var score := 0.0
@@ -215,7 +218,7 @@ func _init(index,data,old=null):
 		damage=old.damage.duplicate()
 		received=old.received
 		wins=old.wins
-	energy=100.0
+	energy=energy_limit()
 	pose(0,1.97)
 
 func cancel_hands():
@@ -257,6 +260,8 @@ func stagger_step():
 		feet[j]=step_from[j]+xyz(retreat*curve(p),-step_from[j].y*curve(p)+arc*(.105 if first else .067)*sat(retreat.length()/.32))
 
 func advance(b,input,now,emit):
+	var critical=hp>0 and hp<=1.0 and rock_left<=0 and lost<=0 and hang<=0 and clinch_t<0
+	exhaustion=move_toward(exhaustion,1.0 if critical else 0.0,DT*(3.6 if critical else 2.8))
 	if rock_left>0:
 		rock_left=maxf(0,rock_left-DT)
 		stagger_step()
@@ -289,12 +294,13 @@ func advance(b,input,now,emit):
 		if lost_kind==1: wander=-dir*.3+dir.orthogonal()*sin(now*6)*.35
 		elif lost_kind==2: wander=dir.orthogonal()*.5*signf(sin(id+1.0))+dir*sin(now*4)*.2
 		input={move=wander,hand=-1,block=false}
+		move=wander
 		queued=-1
 	stun=maxf(0,stun-DT)
 	tremor=maxf(0,tremor-DT)
 	daze=maxf(0,daze-DT)
 	var backing=daze>DAZE-DAZE_BACK
-	if backing: move=-dir*.48
+	if backing and not lost: move=-dir*.48
 	hang=maxf(0,hang-DT)
 	hang_cool=maxf(0,hang_cool-DT)
 	hang_w=move_toward(hang_w,1.0 if hang>.12 else 0.0,DT*(5.0 if hang>.12 else 3.2))
@@ -317,6 +323,7 @@ func advance(b,input,now,emit):
 			# A fresh fighter whips the right hand in; it slows as health and stamina run down.
 			var fresh=.6*sat(energy/100.0)+.4*sat(hp/100.0)
 			rate=lerpf(1.0,1.75,fresh)
+		rate*=1.0-exhaustion*(.16 if charged_attack else .28)
 		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*rate
 		if charged_attack and previous_t<LAND[1]: t=minf(t,LAND[1])
 		if charged_attack and contact<0 and previous_t<LAND[1] and t>=LAND[1]: vel+=dir*1.4   # overcommitted
@@ -394,8 +401,9 @@ func advance(b,input,now,emit):
 			charge_w=0.0
 		queued_charge=false
 		queued=-1
-	if not regen and attack<0 and not charging_right: energy=minf(100,energy+DT*(16 if blocking else 25)*profile.stamina)
+	if not regen and attack<0 and not charging_right: energy=minf(energy_limit(),energy+DT*(16 if blocking else 25)*profile.stamina)
 	var stamina_drive=.42+.58*sat(energy/65.0)
+	stamina_drive*=1.0-.24*exhaustion
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
 	var planted=1.0 if active<0 else .86+.14*cos(step_t*TAU)
 	var desired=move.limit_length()*(0.0 if stun else speed)
@@ -414,7 +422,11 @@ func advance(b,input,now,emit):
 	if attack>=0 and move:
 		var lat=move.project(dir.orthogonal())
 		if lat.length()>.3: side_lean=lat.normalized()*.24
-	slip=slip.lerp(move.normalized()*.34 if blocking else side_lean,1-exp(-DT*11))
+	var balance=move.normalized()*.34 if blocking else side_lean
+	if exhaustion>0 and not blocking:
+		var phase=now*3.35+id*2.2
+		balance+=dir.orthogonal()*(.21*sin(phase)+.055*sin(phase*1.73))*exhaustion*(1.0-.85*ext)
+	slip=slip.lerp(balance,1-exp(-DT*11))
 	lean_v+=(-87*lean-12*lean_v)*DT
 	lean+=lean_v*DT
 	tilt_v+=(-102*tilt-13*tilt_v)*DT
@@ -512,6 +524,13 @@ func pose(now,target_height):
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
 	rock_turn=unsteady*sin(17*u_rock)*.23
+	if exhaustion>0:
+		var sway=exhaustion*(1-guard)*(1-.85*ext)*(1-charge_w)
+		var phase=now*3.35+id*2.2
+		rock_turn+=.14*sin(phase-.6)*sway
+		bend+=(.095+.15*sin(phase*.83+.9))*sway
+		flex-=(.065+.036*cos(phase*2-.45))*sway
+		y=.81+flex
 	if unsteady:
 		slip=dir.orthogonal()*(.09*sin(10*u_rock)*unsteady)
 		bend-=.13*unsteady*cos(u_rock*8)
@@ -557,6 +576,7 @@ func pose(now,target_height):
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
 		height-=.53*unsteady
+		height-=.23*exhaustion*(1-guard)*(1-ext if punching else 1.0)
 		if i==0 and windup>0:
 			front=lerpf(front,.51,windup)
 			side=lerpf(side,-.21,windup)
@@ -748,6 +768,7 @@ func resolve(b,c,now,emit):
 		if charged: charge_w=0.0
 	if c.block and not b.rocked and previous_hp>ROCK_HP and b.hp>0 and b.hp<=ROCK_HP:
 		b.start_rock()
+	b.energy=minf(b.energy,b.energy_limit())
 	lean_recoil(b,impulse,h,c.block)
 	if charged and not c.block:
 		# The super hook whips his head round and throws him off his feet a step.
@@ -790,6 +811,7 @@ func knock_down(push,hand=0,hit_force=0.0,head_hit=false):
 
 # Back on his feet after a knockdown.
 func get_up():
+	exhaustion=0.0
 	lost=0.0
 	if rope_down:
 		var stride=dir*.292+dir.orthogonal()*.2
@@ -815,7 +837,7 @@ func get_up():
 	fall_pose=0.0
 	recovery=0.0
 	hp=maxf(hp,RISE_HP[mini(knockdowns,2)-1])
-	energy=maxf(energy,60)
+	energy=clampf(energy,60,energy_limit())
 	vel=Vector2.ZERO
 
 func lean_recoil(b,impulse,h,block):
@@ -937,17 +959,12 @@ func countout_fall():
 
 func fly(emit):
 	if knockdown_fall:
-		var check_heels=landed and not rope_down and down-land_time<.92
-		var left_up=check_heels and heel_height(0)>0
-		var right_up=check_heels and heel_height(1)>0
 		settle(DT,emit)
-		# Only a descending heel reaching the canvas can release its boot.
-		if left_up and heel_height(0)<=0:
-			shoe_release[0]=down
-			if second_kick_start<0 and not floored: second_kick_start=down+.025
-		if right_up and heel_height(1)<=0:
-			shoe_release[1]=down
-			if second_kick_start<0 and not floored: second_kick_start=down+.025
+		if landed and not rope_down and not floored:
+			for j in 2:
+				var last_contact_time=land_time+heel_impact_delay+heel_speed(j)*(1.0+sqrt(.5))/4.905
+				if shoe_release[j]<0 and down-DT<last_contact_time and down>=last_contact_time:
+					shoe_release[j]=last_contact_time
 		return
 	down+=DT
 	if over:

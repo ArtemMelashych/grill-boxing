@@ -112,6 +112,7 @@ func sample(game):
 		var axis=me.pos.direction_to(foe.pos)
 		var approach=axis.dot(foe.vel)<-.9
 		var threat=foe.attack>=0 and foe.contact<0 and dist<2.52
+		var reserve=minf(58.0,me.energy_limit())
 		var edge=absf(me.pos.x)>3.55 or absf(me.pos.y)>1.55
 		if game.now>=circle_until:
 			side=1 if rng.randf()<.5 else -1
@@ -131,7 +132,7 @@ func sample(game):
 		elif me.attack<0 and (threat or (approach and dist<2.18 and rng.randf()<.4)) and rng.randf()<DEFEND[level]:
 			blocking=true
 			if level and rng.randf()<.58: movement=across if edge else -axis
-		elif me.attack<0 and game.now>=super_ready and me.energy>54 and dist>1.2 and dist<3.1 and foe.attack<0 and rng.randf()<SUPER[level]*(3.0 if foe.lost>0 or foe.stun>0 else 1.0):
+		elif me.attack<0 and game.now>=super_ready and me.energy>maxf(Boxer.CHARGE_MIN,reserve-4.0) and dist>1.2 and dist<3.1 and foe.attack<0 and rng.randf()<SUPER[level]*(3.0 if foe.lost>0 or foe.stun>0 else 1.0):
 			# Wind up the super hook from just outside reach, then step in to throw it.
 			charging=true
 			charge_ticks=0
@@ -140,7 +141,7 @@ func sample(game):
 			movement=axis+across*(.16*level if dist>2.7 else .03)
 		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=Boxer.COST[1]+4 and rng.randf()<.84:
 			movement=across+axis*.38
-		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level] and not (game.now>=super_ready and me.energy<58):
+		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level] and not (game.now>=super_ready and me.energy<reserve):
 			# (When a super hook is due, he holds his punches a moment to save the stamina for it.)
 			var close=dist<1.73
 			var flank=foe.dir.dot(-axis)<.82

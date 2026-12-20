@@ -210,6 +210,10 @@ func draw_corner(i,choosing):
 	for j in 2:
 		var rect=Rect2(x+15,y+49+j*21,w-30,13 if not j else 7)
 		panel(rect,Color("303a55"),5)
+		if j and a.energy_limit()<100:
+			var cap=rect.size.x*a.energy_limit()*.01
+			draw_rect(Rect2(rect.position+Vector2(cap,0),Vector2(rect.size.x-cap,rect.size.y)),self.a(Color("070a15")))
+			draw_rect(Rect2(rect.position+Vector2(cap,-1),Vector2(1.5,rect.size.y+2)),self.a(Color("dfb65b")))
 		var value=(a.energy if j else a.hp)/100
 		rect.size.x*=value
 		if value>.005: panel(rect,GOLD if j else col,4)

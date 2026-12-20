@@ -65,7 +65,7 @@ func touch(index,pos,pressed,fight):
 func handle(e,fight):
 	if e is InputEventScreenTouch:
 		touch_active=true
-		touch(e.index,e.position,e.pressed and not e.canceled,fight)
+		touch(e.index,e.position,e.pressed and not e.canceled,fight and not e.canceled)
 	elif e is InputEventScreenDrag:
 		if fingers.get(e.index,-2)==-1: drag(e.position)
 	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:

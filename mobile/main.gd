@@ -16,6 +16,9 @@ var bot=Bot.new()
 var level=1
 var ready_to_play=false
 var settings=ConfigFile.new()
+var vision=ColorRect.new()
+var vision_strength=0.0
+const VISION_LEVELS=[0.0,1.0,.56,.23]
 
 func _ready():
 	Input.use_accumulated_input=false
@@ -25,6 +28,12 @@ func _ready():
 	sound.game=game
 	add_child(arena)
 	add_child(sound)
+	vision.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	vision.material=ShaderMaterial.new()
+	vision.material.shader=preload("res://vision.gdshader")
+	vision.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vision.hide()
+	add_child(vision)
 	add_child(hud)
 	hud.setup(self)
 	game.changed.connect(phase_changed)
@@ -62,6 +71,9 @@ func publish_phase():
 		if document: document.documentElement.setAttribute("data-bout",game.phase)
 
 func phase_changed():
+	if game.phase!="fight":
+		vision.hide()
+		vision_strength=0.0
 	publish_phase()
 	pace()
 	pad.clear()
@@ -160,9 +172,24 @@ func _physics_process(_dt):
 	if game.phase!="fight":
 		player.hold_right=false
 		player.release_right=false
+	var counting=game.phase=="count"
 	game.tick([player,bot.sample(game)])
+	if counting and game.phase=="fight": publish_phase()
+
+func update_vision(dt):
+	var hp=ceili(game.pair[0].hp)
+	var target=VISION_LEVELS[hp] if game.phase=="fight" and hp>0 and hp<=3 else 0.0
+	if target==0 and vision_strength==0: return
+	vision_strength=move_toward(vision_strength,target,dt*(3.6 if target>vision_strength else 1.65))
+	vision.visible=vision_strength>0
+	if not vision.visible: return
+	var t=game.now
+	vision.material.set_shader_parameter("intensity",vision_strength)
+	vision.material.set_shader_parameter("drift",Vector2(.009*sin(t*1.83),.012*sin(t*1.29+.5)))
+	vision.material.set_shader_parameter("pulse",sin(t*6.8))
 
 func _process(dt):
 	if game.phase!="pause":
 		arena.update(game,dt,sound)
+		update_vision(dt)
 		hud.queue_redraw()
