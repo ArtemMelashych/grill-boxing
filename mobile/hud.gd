@@ -374,6 +374,25 @@ func warm_glyphs():
 		txt(abc,-9000,-9000,s,GOLD)
 		txt(abc,-9000,-9000,s,GOLD,false)
 
+func draw_loading():
+	var x=area.get_center().x
+	var y=area.position.y
+	var w=minf(area.size.x*.84,870.0)
+	var base=area.end.y-84
+	draw_rect(Rect2(Vector2.ZERO,size),Color("080b201f"))
+	for i in 2:
+		var cx=x+(.265 if i else -.265)*w
+		panel(Rect2(cx-w*.215,y+20,w*.43,56),RED if i else BLUE,14,Color("ffffff55"),2)
+		txt(game.label(i),cx,y+47,mini(29,int(w*.041)),MILK,true,4)
+	txt("VS",x,y+46,34,GOLD,true,6)
+	panel(Rect2(x-w*.5,base,w,72),INK,16,Color("ffffff44"),1)
+	txt(app.load_label,x,base+23,19,MILK)
+	txt("%d%%"%roundi(app.load_progress*100),x+w*.5-50,base+23,18,GOLD)
+	var track=Rect2(x-w*.5+22,base+45,w-44,10)
+	panel(track,Color("39415f"),5)
+	track.size.x*=app.load_progress
+	if track.size.x>1: panel(track,GOLD,5)
+
 func draw_frame():
 	buttons.clear()
 	var x=area.get_center().x
@@ -385,6 +404,9 @@ func draw_frame():
 	if size.y>size.x:
 		draw_rect(Rect2(Vector2.ZERO,size),INK)
 		txt("Поверните телефон",x,center,40,GOLD)
+		return
+	if app.flow_screen=="loading":
+		draw_loading()
 		return
 	if app.flow_screen=="mode":
 		draw_mode()
@@ -450,12 +472,20 @@ func draw_frame():
 		btn("menu","В меню",x,cy+63,344,54)
 	else:
 		if game.phase!="intro":
-			var result="НИЧЬЯ" if game.winner<0 else ("ПОБЕДА" if game.winner==0 else "ПОРАЖЕНИЕ")
+			var result="НИЧЬЯ" if game.winner<0 else ("ПОБЕДА" if game.winner==app.player_index else "ПОРАЖЕНИЕ")
 			txt("НОКАУТ" if game.knockout else ("ДИСКВАЛИФИКАЦИЯ" if game.dq else "РЕШЕНИЕ СУДЕЙ"),x,cy-159*vertical_scale,roundi(17*vertical_scale),LIGHT)
 			txt(result,x,cy-114*vertical_scale,roundi(43*vertical_scale),GOLD)
 			var a=game.pair[0]
 			var b=game.pair[1]
 			txt("Удары  %d : %d     Раунды  %d : %d"%[b.received,a.received,a.wins,b.wins],x,cy-69*vertical_scale,roundi(18*vertical_scale))
+			if app.network.in_bout:
+				btn("menu","В МЕНЮ",x,cy+16*vertical_scale,320,54*vertical_scale,INK,MILK,22)
+				if app.network.host:
+					btn("start","РЕВАНШ",x,cy+108*vertical_scale,320,72*vertical_scale,GOLD,INK,30)
+				else:
+					txt("Ждём решения о реванше",x,cy+108*vertical_scale,20,GOLD)
+				fade=1.0
+				return
 		txt("СЛОЖНОСТЬ БОТА",x,cy-87 if game.phase=="intro" else cy-19*vertical_scale,28 if game.phase=="intro" else roundi(17*vertical_scale),LIGHT)
 		var difficulty_step=166.0
 		var difficulty_button_w=156.0

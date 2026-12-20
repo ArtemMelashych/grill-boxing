@@ -46,6 +46,7 @@ var select=0
 var demo_clock=0.0
 var demo_slot=-1
 var slide=0.0   # metres the newly picked fighter still has to slide in from the side
+var online=false
 var rng=RandomNumberGenerator.new()
 
 func _init():
@@ -236,6 +237,7 @@ func reset(recover=false):
 		if phase=="intro":
 			a.pos.x=-a.dir.x*2.83
 			for f in 2: a.feet[f].x=a.pos.x+(2*f-1)*a.dir.x*.33
+		a.combat_rng=rng
 		pair.append(a)
 	remaining=60.0
 	referee_x=0.0
@@ -557,7 +559,7 @@ func start_down(b):
 	freeze=.055
 	# The bot gets up from the first knockdown, and from the second most of the time.
 	rise_at=-1
-	if b.id==1:
+	if b.id==1 and not online:
 		if b.knockdowns==1: rise_at=rng.randi_range(4,7)
 		elif rng.randf()<.6: rise_at=rng.randi_range(6,9)
 	changed.emit()
@@ -619,9 +621,9 @@ func knocked(dt,inputs):
 	var move=Vector2.ZERO
 	var held=ref_pushing and not separated
 	# Free to walk the ring during the count, except while the referee has hands on him.
-	if not held and a.id==0 and command.move.length()>.05: move=command.move
-	var hand=command.hand if a.id==0 and separated else -1
-	var blocking=command.block if a.id==0 else false
+	if not held and (online or a.id==0) and command.move.length()>.05: move=command.move
+	var hand=command.hand if (online or a.id==0) and separated else -1
+	var blocking=command.block if online or a.id==0 else false
 	a.advance(b,{move=move,hand=hand,block=blocking},now,notify)
 	if (ref_pushing or not referee_enabled) and not separated:
 		# Walked back step by step: the legs step with it, facing the man he dropped.
@@ -688,7 +690,7 @@ func knocked(dt,inputs):
 			event.emit("ko",b,true)
 			return
 	if b.knockdown_fall and not b.landed: return
-	if (b.id==0 and fill>=1) or (b.id==1 and rise_at>0 and counted>=rise_at):
+	if ((online or b.id==0) and fill>=1) or (b.id==1 and rise_at>0 and counted>=rise_at):
 		rising=true
 		b.recovery=0.0
 		pop="ВСТАЁТ!"
@@ -887,7 +889,7 @@ func tick(inputs):
 		"down":
 			knocked(DT,inputs)
 			for i in 2:
-				if inputs[i].hand>=0: mash(i)
+				if inputs[i].hand>=0 or inputs[i].get("mash",false): mash(i)
 		"fight":
 			if remaining<59.37 and now>pop_until: pop=""
 			remaining=maxf(0,remaining-DT)

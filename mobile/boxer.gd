@@ -1,5 +1,6 @@
 extends RefCounted
 
+var combat_rng=RandomNumberGenerator.new()
 const DT = 1.0/120
 const LIMIT = Vector2(4.05,1.94)
 # Rope lines (x for the side ropes, z for the front and back ones).
@@ -1093,7 +1094,7 @@ func resolve(b,c,now,emit):
 			# The blow still comes through the gloves: rocked back a step, arms shaking.
 			b.tremor=.55
 			b.lean_v+=3.2
-			b.tilt_v+=2.4*signf(randf()-.5)
+			b.tilt_v+=2.4*signf(combat_rng.randf()-.5)
 			b.vel+=dir*2.1   # shoved back a step
 		elif not parry and b.hp>1:
 			b.hp=maxf(1,b.hp-power*.07)
@@ -1132,7 +1133,7 @@ func resolve(b,c,now,emit):
 		combo_bonus=(1+.06*mini(combo-1,5))*(1.25 if special else (1.1 if combo_name else 1.0))
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
-		power*=c.zone_scale*randf_range(.92,1.08)
+		power*=c.zone_scale*combat_rng.randf_range(.92,1.08)
 		power*=stamina_impact
 		if charged:
 			# Super hook: a fixed blow by the fighter's strength, 20 for the strongest (power 1.30)
@@ -1149,7 +1150,7 @@ func resolve(b,c,now,emit):
 		b.sig_streak=0
 		b.combo=0
 		var full_charge=charged and charge_start_energy>=96.0 and fatigue>=85.0
-		var direct_ko = hard and c.zone=="head" and h>=1 and (fatigue>=95.0 or full_charge) and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and randf() < (.55 if charged else .24)
+		var direct_ko = hard and c.zone=="head" and h>=1 and (fatigue>=95.0 or full_charge) and c.zone_scale>=.88 and b.knockdowns==0 and power>=8.5 and combat_rng.randf() < (.55 if charged else .24)
 		if direct_ko:
 			b.hp=0.0
 			b.launch(dir,power,h)
@@ -1229,7 +1230,7 @@ func resolve(b,c,now,emit):
 			b.vel+=dir*2.2+dir.orthogonal()*1.2
 		if b.hp>0 and not b.floored and not charged_forward:
 			b.lost=1.0
-			b.lost_kind=randi()%3
+			b.lost_kind=combat_rng.randi()%3
 			b.cancel_hands()
 			b.guard=0
 

@@ -46,7 +46,9 @@ func _ready():
 	add_child(network)
 	network.status_changed.connect(online_status_changed)
 	network.start_received.connect(online_start_received)
-	network.snapshot_received.connect(online_snapshot_received)
+	network.loaded.connect(func(): remote_loaded=true)
+	network.launch.connect(launch_online)
+	network.batch.connect(online_batch)
 	network.peer_left.connect(online_peer_left)
 	network.selection_received.connect(online_selection_received)
 	network.pause_changed.connect(online_pause_changed)
@@ -81,10 +83,7 @@ func _ready():
 	room_input.visible=false
 	add_child(room_input)
 	setup_online_ui()
-	game.changed.connect(phase_changed)
-	game.event.connect(sound.event)
-	game.event.connect(arena.referee_motion.on_event.bind(sound))
-	game.event.connect(arena.fx)
+	bind_bout()
 	settings.load("user://boxing.cfg")
 	level=clampi(settings.get_value("game","level",1),0,2)
 	# Start the updated build in the preferred HD look once; retain the player's choice afterward.
@@ -103,6 +102,12 @@ func _ready():
 		game.begin()
 
 # Menus and pause need no 60 fps: halving the frame rate there saves the most battery.
+func bind_bout():
+	game.changed.connect(phase_changed)
+	game.event.connect(sound.event)
+	game.event.connect(arena.referee_motion.on_event.bind(sound))
+	game.event.connect(arena.fx)
+
 func pace():
 	Engine.max_fps=30 if game.phase in ["intro","pause"] or (game.phase=="end" and game.end_t>7.0) else 60
 
@@ -117,7 +122,7 @@ func resized():
 func publish_phase():
 	if OS.has_feature("web"):
 		var document=JavaScriptBridge.get_interface("document")
-		if document: document.documentElement.setAttribute("data-bout",game.phase)
+		if document: document.documentElement.setAttribute("data-bout","loading" if flow_screen=="loading" else game.phase)
 
 func phase_changed():
 	if game.phase not in ["fight","foul"]:
@@ -140,9 +145,10 @@ func suspend():
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		suspend()
-	if what==NOTIFICATION_WM_GO_BACK_REQUEST and ready_to_play: game.pause()
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and ready_to_play: action("pause")
 
 func action(key):
+	if flow_screen=="loading": return
 	match key:
 		"mode_single":
 			flow_screen="fighters"
@@ -168,6 +174,8 @@ func action(key):
 			if network.active:
 				network.close_room()
 				flow_screen="mode"
+				game.online=false
+				game.referee_enabled=arena.referee_enabled
 			else:
 				game.select=maxi(0,game.select-1)
 			sound.fx("beep",.9)
@@ -177,7 +185,6 @@ func action(key):
 			if game.phase=="end": game.end_t=maxf(game.end_t,game.CARD_AT+.9 if game.winner>=0 else 2.1)
 		"start":
 			if game.phase=="pause" and network.in_bout:
-				game.begin()
 				network.send_resume()
 				return
 			if network.active:
@@ -188,23 +195,24 @@ func action(key):
 			elif game.phase=="down": action("getup")
 			else: game.begin()
 		"getup":
-			if network.in_bout and player_index==1: network.send_mash()
+			if network.in_bout: mash_pressed=true
 			else: game.mash(player_index)
 		"pause":
 			if network.in_bout:
-				if network.request_pause(): game.pause()
+				network.request_pause()
 			elif not network.active:
 				game.pause()
 		"menu":
 			network.close_room()
 			flow_screen="mode"
+			game.online=false
+			game.referee_enabled=arena.referee_enabled
 			player_index=0
 			room_input.hide()
 			game.phase="intro"
 			game.select=0
 			game.reset()
-			sound.silence()
-			sound.crowd.stop()
+			sound.stop_bout()
 			phase_changed()
 		"sound": sound.mute()
 		"comment": sound.toggle_commentary()
@@ -219,6 +227,8 @@ func action(key):
 		"online_back":
 			network.close_room()
 			flow_screen="mode"
+			game.online=false
+			game.referee_enabled=arena.referee_enabled
 			room_input.hide()
 		"online_create":
 			if network.connect_room(room_input.text,true):
@@ -244,7 +254,7 @@ func action(key):
 	hud.queue_redraw()
 
 func _input(e):
-	if not ready_to_play: return
+	if not ready_to_play or flow_screen=="loading": return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_ENTER,KEY_SPACE: action("start")
@@ -255,7 +265,7 @@ func _input(e):
 			KEY_A,KEY_D,KEY_LEFT,KEY_RIGHT:
 				if game.phase=="intro" and game.select<2: hud.swipe(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1)
 				elif game.phase=="intro" and game.select==2: pass
-				elif game.phase=="end":
+				elif game.phase=="end" and not network.active:
 					var slot=int(e.physical_keycode in [KEY_LEFT,KEY_RIGHT])
 					game.choose(slot,game.picks[slot]+(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1))
 			KEY_1,KEY_2,KEY_3:
@@ -282,21 +292,26 @@ func focus_room_input(point: Vector2) -> bool:
 	return true
 
 func _physics_process(_dt):
+	if flow_screen=="loading": return
 	if game.phase=="pause": return
 	var player=pad.sample()
 	if game.phase!="fight":
 		player.hold_right=false
 		player.release_right=false
 	if network.in_bout:
+		player.mash=mash_pressed
+		mash_pressed=false
+		var counting_online=game.phase=="count"
 		if network.host:
-			var remote=network.take_remote_input()
-			game.tick([player,remote])
-			if game.phase=="down" and remote.get("mash",false): game.mash(1)
-			network.send_snapshot(game,_dt)
+			replay.host_step(game,network,player,network.take_remote_input())
 		else:
 			network.send_input(player,_dt)
+			if not replay.guest_step(game):
+				abort_online("Ошибка синхронизации боя")
+				return
+		if counting_online and game.phase=="fight": publish_phase()
 		return
-	if network.active: return
+	if network.active and flow_screen!="fighters": return
 	var counting=game.phase=="count"
 	game.tick([player,bot.sample(game)])
 	if counting and game.phase=="fight": publish_phase()
@@ -317,7 +332,9 @@ func update_vision(dt):
 func _process(dt):
 	network.poll()
 	if net_stats and network.in_bout: sample_stats()
-	if network.in_bout and not network.host and game.phase!="pause": blend_guest(dt)
+	if flow_screen=="loading": prepare_online()
+	if network.in_bout and flow_screen=="bout" and not network.host and game.phase!="pause" and packet_at and Time.get_ticks_msec()-packet_at>30000:
+		abort_online("Соперник не отвечает")
 	room_input.visible=flow_screen=="connect" and not network.active
 	if game.phase!="pause":
 		arena.update(game,dt,sound)
@@ -340,31 +357,103 @@ func online_status_changed(text: String, is_host: bool, is_ready: bool):
 		flow_screen="fighters"
 		player_index=0 if network.host else 1
 		game.phase="intro"
-		game.select=0
+		game.select=player_index
 		game.reset()
 		room_input.hide()
 		phase_changed()
 
-func online_start_received():
-	reset_playback()
-	flow_screen="bout"
-	player_index=0 if network.host else 1
-	game.begin()
-	phase_changed()
-	room_input.hide()
+const Replay=preload("res://replay.gd")
+const PREVIEW_FRAMES=24
+var replay=Replay.new()
+var loading_started=0
+var first_frame=0
+var pending_clips=0
+var load_progress=0.0
+var load_label=""
+var local_loaded=false
+var remote_loaded=false
+var mash_pressed=false
+var launch_config={}
 
-const POSE_FIELDS = ["pos","slip","head","torso","y","bend","ext","wind","lean","tilt","walk","gait","guard","charge_w","hang_w","kneel","fall_pose","recovery","down","lift","hip_drive","shoulder_drive"]
-const SCENE_FIELDS=["now","referee_x","referee_z","referee_speed","shake","cheer","wait","remaining","count_t","end_t"]
-var guest_queue=[]
-var guest_targets=[]
-var blend_left=0.0
-var host_time=-1.0
+func online_start_received():
+	if flow_screen not in ["fighters","bout"]: return
+	reset_playback()
+	flow_screen="loading"
+	player_index=0 if network.host else 1
+	# Reset every clock and transient flag, including previous celebrations.
+	var fresh=Bout.new()
+	fresh.roster=game.roster
+	fresh.picks=game.picks.duplicate()
+	fresh.select=2
+	fresh.online=true
+	fresh.referee_enabled=arena.referee_enabled
+	fresh.reset()
+	game=fresh
+	hud.game=game
+	sound.game=game
+	bind_bout()
+	sound.stop_bout()
+	pad.clear()
+	room_input.hide()
+	loading_started=Time.get_ticks_msec()
+	first_frame=Engine.get_frames_drawn()
+	replay.target=clampi(7+roundi(network.ping_ms/25.0),8,12)
+	pending_clips=sound.pending.size()
+	launch_config={}
+	local_loaded=false
+	remote_loaded=false
+	load_progress=0
+	load_label="Готовим ринг"
+	publish_phase()
+
+func prepare_online():
+	if Time.get_ticks_msec()-loading_started>30000:
+		abort_online("Не удалось дождаться соперника. Создайте комнату заново.")
+		return
+	if launch_config:
+		game.rng.seed=int(launch_config.go)
+		game.referee_enabled=launch_config.ref
+		flow_screen="bout"
+		packet_at=Time.get_ticks_msec()
+		launch_config={}
+		game.begin()
+		return
+	var frames=Engine.get_frames_drawn()-first_frame
+	var visual=minf(1.0,float(frames)/PREVIEW_FRAMES)
+	var audio=1.0-float(sound.pending.size())/maxi(1,pending_clips)
+	load_progress=.70*visual+.20*audio
+	load_label="Готовим бойцов и ринг" if visual<1.0 else "Загружаем звук"
+	if visual<1.0 or sound.pending or arena.warm_left>0: return
+	load_label="Ждём соперника" if network.host else "Синхронизация"
+	if not local_loaded:
+		local_loaded=true
+		if not network.host: network._send({"type":"input","loaded":true})
+	if network.host and remote_loaded:
+		var config={"type":"event","go":randi(),"ref":game.referee_enabled,"picks":game.picks}
+		network._send(config)
+		launch_online(config)
+
+func launch_online(config):
+	if flow_screen!="loading" or not local_loaded: return
+	if not config.get("picks") is Array or config.picks.size()!=2 or not config.get("ref") is bool:
+		abort_online("Ошибка подготовки боя")
+		return
+	for i in 2:
+		if int(config.picks[i])!=game.picks[i]:
+			abort_online("Выбор бойцов не совпал. Пересоздайте комнату.")
+			return
+	launch_config=config
+	load_label="К бою!"
+	load_progress=1.0
+
+func abort_online(reason):
+	network.close_room()
+	online_status_text=reason
+	online_peer_left()
 
 func reset_playback():
-	guest_queue.clear()
-	guest_targets.clear()
-	blend_left=0.0
-	host_time=-1.0
+	replay=Replay.new()
+	mash_pressed=false
 	packet_at=0
 	frame_at=0
 	max_gap=0
@@ -376,95 +465,49 @@ func sample_stats():
 	frame_at=ms
 	if ms-stats_at<1000: return
 	stats_at=ms
-	stats_text="%d FPS ? ???? ?? %d ??"%[Engine.get_frames_per_second(),frame_peak]
+	stats_text="%d FPS · кадр до %d мс"%[Engine.get_frames_per_second(),frame_peak]
 	if not network.host and packet_at:
-		stats_text+=" ? ?????? ?? %d ??"%maxi(max_gap,ms-packet_at)
+		stats_text+=" · сеть до %d мс · буфер %d мс · пауз %d"%[maxi(max_gap,ms-packet_at),roundi(replay.queue.size()*1000.0/120),replay.stalls]
 	max_gap=0
 	frame_peak=0
 
-func capture_pose(fighter):
-	var pose={}
-	for key in POSE_FIELDS: pose[key]=fighter.get(key)
-	pose.dir=fighter.dir
-	pose.feet=fighter.feet.duplicate()
-	pose.fists=fighter.fists.duplicate()
-	return pose
-
-func capture_scene():
-	var scene={}
-	for key in SCENE_FIELDS: scene[key]=game.get(key)
-	return [capture_pose(game.pair[0]),capture_pose(game.pair[1]),scene]
-
-func begin_guest_frame(snapshot):
-	var phase=game.phase
-	var before=capture_scene()
-	network.apply_bout(game,snapshot)
-	var gap=game.now-host_time
-	host_time=game.now
-	if phase!=game.phase:
-		publish_phase()
-		pace()
-		sound.pause_audio(game.phase=="pause")
-		return
-	if gap<=0.0 or gap>.15: return
-	guest_targets=capture_scene()
-	# Hold a small reserve against uneven delivery. Catch up if packets bunch up.
-	blend_left=clampf(gap,.018,.066)
-	for i in 2:
-		for key in before[i]: game.pair[i].set(key,before[i][key])
-	for key in SCENE_FIELDS: game.set(key,before[2][key])
-
-func blend_guest(dt):
-	# Carry unused frame time into the next interval, including on 90/120 Hz displays.
-	var budget=minf(dt,.05)
-	while budget>.00001:
-		if blend_left<=.00001:
-			if guest_queue.is_empty(): return
-			begin_guest_frame(guest_queue.pop_front())
-			if blend_left<=.00001: return
-		var speed=1.12 if guest_queue.size()>1 else (1.0 if guest_queue.size()==1 else .94)
-		var step=minf(blend_left,budget*speed)
-		apply_guest_pose(step/blend_left)
-		blend_left-=step
-		budget-=step/speed
-
-func apply_guest_pose(weight):
-	for key in SCENE_FIELDS:
-		game.set(key,lerpf(game.get(key),guest_targets[2][key],weight))
-	for i in 2:
-		var fighter=game.pair[i]
-		var target=guest_targets[i]
-		fighter.dir=fighter.dir.slerp(target.dir,weight)
-		for key in POSE_FIELDS:
-			var value=fighter.get(key)
-			fighter.set(key,value.lerp(target[key],weight) if value is Vector2 or value is Vector3 else lerpf(value,target[key],weight))
-		for j in 2:
-			fighter.feet[j]=fighter.feet[j].lerp(target.feet[j],weight)
-			fighter.fists[j]=fighter.fists[j].lerp(target.fists[j],weight)
-
-func online_snapshot_received(snapshot: Dictionary):
-	if network.host or not network.in_bout or network.pause_remaining>0: return
+func online_batch(packet):
+	if flow_screen!="bout" and not launch_config: return
 	var ms=Time.get_ticks_msec()
 	if packet_at: max_gap=maxi(max_gap,ms-packet_at)
 	packet_at=ms
-	if guest_queue.size()>=2: guest_queue.pop_front()
-	guest_queue.append(snapshot)
+	if not replay.enqueue(packet): abort_online("Потеряна синхронизация боя")
 
 func online_peer_left():
+	network.close_room()
+	game.online=false
+	game.referee_enabled=arena.referee_enabled
 	reset_playback()
 	flow_screen="connect"
-	if game.phase in ["fight","count","down","foul"]: game.pause()
+	game.phase="intro"
+	game.select=0
+	game.reset()
+	player_index=0
+	sound.stop_bout()
+	phase_changed()
 	room_input.visible=true
 	if hud: hud.queue_redraw()
 
 func online_pause_changed(paused: bool, _seconds: float):
-	reset_playback()
+	if flow_screen!="bout": return
+	network.remote_input=NetPlay._empty_input()
+	network.remote_pulses=NetPlay._empty_input()
+	network.last_input={}
+	pad.clear()
+	mash_pressed=false
 	if paused and game.phase!="pause": game.pause()
-	elif not paused and game.phase=="pause": game.begin()
+	elif not paused and game.phase=="pause":
+		packet_at=Time.get_ticks_msec()
+		game.begin()
 	if hud: hud.queue_redraw()
 
 func online_selection_received(slot: int, fighter_index: int, is_ready: bool):
-	if slot<0 or slot>1: return
+	if slot!=int(network.host): return
 	game.choose(slot,clampi(fighter_index,0,game.roster.size()-1))
 	network.remote_fighter_ready=is_ready
 	if hud: hud.queue_redraw()

@@ -68,6 +68,13 @@ func silence():
 	waiting=""
 	quiet=0
 
+func stop_bout():
+	silence()
+	for p in pool+[crowd]:
+		p.stop()
+		p.stream_paused=false
+	paused=false
+
 func toggle_commentary():
 	commentary=not commentary
 	fx("beep",1.25 if commentary else .78)
