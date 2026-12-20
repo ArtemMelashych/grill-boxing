@@ -13,6 +13,7 @@ var outside
 var last_fans=-1.0
 var ropes=[]
 var low=false
+var tv=0.0   # 0..1 pre-fight push-in
 var focus=Vector3(0,1.95,0)
 var pitch=.27
 var boom=9.0
@@ -237,8 +238,14 @@ func update(game,dt,sound):
 	var distance=maxf(7.43+.75*depth,(gap*.5+1.42+ko*.36)/maxf(.25,aspect*tan(deg_to_rad(camera.fov)*.5))+depth*.45)
 	var f=1-exp(-dt*9)
 	if game.phase=="intro": distance=8.55
+	# TV touch: the camera moves in while they touch gloves and eases back out as they part.
+	var push=0.0
+	# Close while they touch gloves, easing out as they back off to their marks.
+	if game.phase=="count": push=1.0-B.curve((3.0-game.wait-1.05)/2.4)
+	tv=lerpf(tv,push,1-exp(-dt*(5.0 if push>tv else 3.0)))
+	distance*=1.0-.22*tv
 	var center=(a.pos+b.pos)*.5+down.fall_dir*ko*Vector2(.62,.94)
-	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52)),f)
+	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52+.12*tv)),f)
 	pitch=lerpf(pitch,.27+.44*align+.044*depth+.18*ko,1-exp(-dt*7))
 	boom=lerpf(boom,distance*(1-.053*align)+1.28*ko+.49+(1.85+maxf(0,down.lift)*.7+depth*.44 if down.over else 0.0),f)
 	if game.phase=="intro" and game.select<2:

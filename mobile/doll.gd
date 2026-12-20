@@ -28,6 +28,8 @@ func clearance(point:Vector3,radius:float,outside:Vector3) -> Vector3:
 	return delta*(limit/sqrt(sq)-1.0)
 
 # Resolve after both animated body transforms are current. Keep combat hitboxes independent.
+const GLOVE_SOLID=.52   # glove centres never closer than this
+const GLOVE_TOUCH=.6   # padding starts to squash inside this
 func fit_gloves(a,opponent):
 	if custom: return
 	for j in 2:
@@ -46,6 +48,19 @@ func fit_gloves(a,opponent):
 				g.position+=target.clearance(g.position+thumb,.099,outside)
 				g.position+=target.clearance(g.position+cuff,.162,outside)
 			if start.is_equal_approx(g.position): break
+		# Glove against glove: they meet face to face instead of passing through, each giving way half,
+		# and the padding squashes flat where they press.
+		if not opponent.custom and not opponent.concealed:
+			for og in opponent.gloves:
+				var d=g.position-og.position
+				var dist=d.length()
+				if dist<GLOVE_TOUCH and dist>.001:
+					var n=d/dist
+					if dist<GLOVE_SOLID: g.position+=n*(GLOVE_SOLID-dist)*.5
+					var normal=g.basis.inverse()*(-n)
+					var squash=clampf((GLOVE_TOUCH-dist)*.55,0.0,.05)
+					shells[j].material_override.set_shader_parameter("press",Vector4(normal.x,normal.y,normal.z,squash))
+					loaded_pad[j]=true
 		var push=g.position-original
 		if push.length_squared()>.000001:
 			arms[j].set_instance_shader_parameter("joint",elbows[j]+push*.48)

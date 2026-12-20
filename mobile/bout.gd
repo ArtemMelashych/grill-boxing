@@ -195,6 +195,35 @@ func notify(kind,b,strong):
 			cheer=1.65
 	event.emit(kind,b,strong)
 
+# Before the bell they stand face to face, touch gloves, then back off to their marks
+# (the camera eases out with them).
+func gloves_touch():
+	var t=3.0-wait
+	var apart=Boxer.curve((t-1.05)/1.65)
+	# Close, but bodies, hats and gloves stay clear of each other: only the gloves meet.
+	var close=pair[0].profile.body_radius+pair[1].profile.body_radius+.62
+	var half=lerpf(close*.5,1.65,apart)
+	# A small wind-up (gloves drawn back), then a quick punch-in to meet in the middle.
+	var back=Boxer.curve((t-.12)/.26)*(1-Boxer.curve((t-.42)/.07))
+	var touch=Boxer.drive_curve((t-.42)/.11)*(1-Boxer.curve((t-.88)/.3))
+	if t-DT<.53 and t>=.53: event.emit("clinch",null,false)   # the tap of the gloves
+	for a in pair:
+		var target=-a.dir*half
+		a.vel=(target-a.pos)/DT if t>DT else Vector2.ZERO
+		a.pos=target
+		a.touch_w=touch
+		a.touch_back=back
+		a.touch_front=close*.5-a.profile.glove_radius*1.02   # a touch past contact: the pads press together
+		a.gait=lerpf(a.gait,Boxer.sat(a.vel.length()/2.45),DT*16)
+		a.walk+=DT*(2+a.vel.length()*4.3)
+		a.footwork(notify)
+		a.pose(now,pair[1-a.id].profile.head_height)
+	if wait<=0:
+		for a in pair:
+			a.vel=Vector2.ZERO
+			a.touch_w=0.0
+			a.touch_back=0.0
+
 # Low blow: gong, the clock stops, the offender is sent off to a neutral distance while the
 # victim doubles over, hops it off on his heels, then raises a glove; gong again and they go on.
 # First foul a warning, the second one disqualifies.
@@ -530,6 +559,7 @@ func tick(inputs):
 		"count":
 			var prev=ceili(wait)
 			wait-=DT
+			gloves_touch()
 			if wait<=0:
 				phase="fight"
 				pop="БОЙ!"

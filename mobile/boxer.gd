@@ -81,6 +81,9 @@ var stagger=0.0
 var stagger_kind=0     # 0 one knee, 1 on the ropes
 const STAGGER_KNEE=2.4
 const STAGGER_ROPE=1.5
+var touch_w=0.0      # reaching out to touch gloves before the bell
+var touch_front=.5
+var touch_back=0.0   # gloves drawn back before the touch
 var sig_streak=0       # own signature combos landed back to back (easter egg on the second)
 var sig_last=-100.0
 const SHOVE=.32
@@ -767,6 +770,14 @@ func pose(now,target_height):
 					front=lerpf(front,arc,ext*(1.32-.32*ext))
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
+		if touch_back>0:
+			front=lerpf(front,.2,touch_back)
+			height=lerpf(height,1.35*profile.stature+profile.head_height-1.97,touch_back)
+		if touch_w>0:
+			# Both gloves out to meet his in the middle.
+			front=lerpf(front,touch_front,touch_w)
+			side=lerpf(side,s*.13,touch_w)
+			height=lerpf(height,1.3*profile.stature+profile.head_height-1.97,touch_w)
 		if shove_t>0:
 			var k=sin(PI*(1-shove_t/SHOVE))
 			front=lerpf(front,.9*profile.reach,k)
