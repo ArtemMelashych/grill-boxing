@@ -55,7 +55,7 @@ func _ready():
 
 # Menus and pause need no 60 fps: halving the frame rate there saves the most battery.
 func pace():
-	Engine.max_fps=30 if game.phase in ["intro","end","pause"] else 60
+	Engine.max_fps=30 if game.phase in ["intro","pause"] or (game.phase=="end" and game.end_t>7.0) else 60
 
 func resized():
 	pad.clear()
@@ -101,6 +101,8 @@ func action(key):
 			sound.fx("beep",.9)
 		"prev_fighter": hud.swipe(-1)
 		"next_fighter": hud.swipe(1)
+		"skip_end":
+			if game.phase=="end": game.end_t=maxf(game.end_t,game.CARD_AT+.9 if game.winner>=0 else 2.1)
 		"start":
 			if game.phase=="intro" and game.select<2: action("next")
 			elif game.phase=="down": game.mash(0)

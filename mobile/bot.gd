@@ -15,6 +15,7 @@ const SUPER=[.05,.07,.09]
 const SUPER_REST=[14.0,10.0,7.0]
 # How often a punch goes to the body, and how keen he is to shove off a fighter crowding him.
 const BODY=[.14,.22,.28]
+const GROIN=[.02,.03,.04]   # chance a punch is a deliberate low blow (only while he has none)
 const SHOVE=[.0,.22,.38]
 var tap=Vector2.ZERO
 const Boxer=preload("res://boxer.gd")
@@ -172,7 +173,7 @@ func sample(game):
 		if edge and movement.dot(me.pos)>0: movement=across
 		movement=movement.limit_length()*PACE[level]
 	# After one low blow he stays off the body for the rest of the bout: never a second foul, on any level.
-	var cmd={move=movement,hand=hand,block=blocking,low=hand>=0 and me.fouls==0 and rng.randf()<BODY[level],double=tap}
+	var cmd={move=movement,hand=hand,block=blocking,low=hand>=0 and rng.randf()<BODY[level],groin=hand>=0 and me.fouls==0 and rng.randf()<GROIN[level],double=tap}
 	tap=Vector2.ZERO
 	return cmd
 

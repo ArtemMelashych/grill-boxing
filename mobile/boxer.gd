@@ -68,13 +68,18 @@ var exhaustion=0.0
 var evade=0.0      # 0..1, how far he is slipping or ducking an incoming punch behind the guard
 var low_attack=false   # this punch goes to the body (thrown with the down arrow held)
 var queued_low=false
+var queued_groin=false
 var aim_belt=.6       # live height of his belt plate while a low blow is on its way
 var foul_aim=false     # this body shot is going below the belt: the fist heads for his belt plate
 var low_drop=.6        # how far below the head a body shot aims
 var fouls=0            # low blows this bout: a warning, then a point off, then disqualified
+var foul_hard=false   # the low blow came with the right: longer, deeper agony
 var groin=0.0          # 0..1 doubled over after a low blow
 var bounce=0.0         # hopping on his heels while he gets over it
 var glove_up=0.0       # glove raised: ready to go on
+var victory=0.0        # 0..1 winner: one glove punched up to the sky
+var bow_w=0.0          # 0..1 winner bowing to the crowd
+var defeat=0.0         # 0..1 loser: down on one knee, a glove propped on the canvas, head hanging
 var deny=0.0           # 0..1 the offender strolls about with one glove up, waving it: "no, no, nothing happened"
 var shove_t=0.0        # both hands out, pushing the opponent off
 var dash_cool=0.0
@@ -333,7 +338,8 @@ func advance(b,input,now,emit):
 	if input.hand>=0 and not released_charge:
 		queued=input.hand
 		queued_charge=false
-		queued_low=bool(input.get("low",false))
+		queued_groin=bool(input.get("groin",false))
+		queued_low=bool(input.get("low",false)) or queued_groin
 		until=now+.18
 	if lost>0:
 		# Disoriented: no punches, no guard, legs wander off where they like.
@@ -442,8 +448,8 @@ func advance(b,input,now,emit):
 			charged_attack=queued_charge
 			low_attack=queued_low and not queued_charge
 			low_drop=clampf(b.head.y-b.torso.y,.35,.9)
-			# Into a covered-up opponent (who sinks under it) a body shot often strays low; in the open, rarely.
-			foul_aim=low_attack and randf()<(.55 if b.guard>.5 else .06)
+			# ▼ + punch is a clean body shot; ▼▼ + punch goes deliberately below the belt.
+			foul_aim=low_attack and queued_groin
 			if charged_attack: charge_w=0.0
 			previous_t=0
 			t=START[1] if charged_attack else 0
@@ -723,6 +729,9 @@ func pose(now,target_height):
 		flex-=.27*groin
 	flex+=bounce
 	if shove_t>0: bend+=.1*sin(PI*(1-shove_t/SHOVE))
+	if bow_w>0:
+		bend+=.85*bow_w   # a deep bow from the waist
+		flex-=.1*bow_w
 	y=.81+flex
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
@@ -840,6 +849,24 @@ func pose(now,target_height):
 		var up=xyz(pos+dir*.32-dir.orthogonal()*(.42+.2*wag),2.35*profile.stature+base_h-.04*absf(wag))
 		fists[1]=fists[1].lerp(up,k)
 		fists[0]=fists[0].lerp(xyz(pos+dir*(profile.body_radius+.18)+dir.orthogonal()*.28,1.12*profile.stature+base_h),k*.8)
+	if victory>0:
+		# The right glove thrust up high and pumped; the left out in front, shaking with joy.
+		var k=curve(victory)
+		var base_h=profile.head_height-1.97
+		var pump=.07*sin(now*9)
+		fists[1]=fists[1].lerp(xyz(pos+dir*.3-dir.orthogonal()*.45,2.45*profile.stature+base_h+pump),k)
+		fists[0]=fists[0].lerp(xyz(pos+dir*(profile.body_radius+.22)+dir.orthogonal()*.3,1.3*profile.stature+base_h+.05*sin(now*9+1.3)),k*.8)
+	if bow_w>0:
+		# Arms hang down by his sides as he bows.
+		var k=curve(bow_w)
+		head+=xyz(dir*.2,-.3)*k
+		for i in 2: fists[i]=fists[i].lerp(xyz(pos+dir*(.3+.35*k)-dir.orthogonal()*(2*i-1)*.42,.95*profile.stature+profile.head_height-1.97-.15*k),k)
+	if defeat>0:
+		# Down on one knee, head hanging: one glove propped on the canvas, the other resting on the knee.
+		var kn=curve(defeat)
+		fists[0]=fists[0].lerp(xyz(pos+dir*.55-dir.orthogonal()*.32,profile.glove_radius+.03),kn)
+		fists[1]=fists[1].lerp(xyz(pos+dir*.45+dir.orthogonal()*.2,.6),kn)
+		head+=xyz(dir*.14,-.34)*kn
 	if stagger>0 and stagger_kind==0 and kneel>0:
 		# Down on one knee, head bowed: one glove held straight out in front, the other on the knee.
 		var kn=curve(kneel)
@@ -910,7 +937,9 @@ func resolve(b,c,now,emit):
 	# A body shot that ended up on the belt plate: a low blow.
 	if c.zone=="belt":
 		if b.hp>0 and not b.floored:
-			b.hp=maxf(1,b.hp-2.0)
+			# With the right it hurts a lot more.
+			b.foul_hard=c.hand>=1
+			b.hp=maxf(1,b.hp-(5.0 if b.foul_hard else 2.0))
 			b.pain=now
 			b.cancel_hands()
 			emit.call("foul",b,true)

@@ -496,7 +496,7 @@ func draw(a,game,jaw):
 	var rn=a.rope_n*hg
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
-	stars.visible=fall>.5 or a.broken>0 or kn>.6 or a.lost>0
+	stars.visible=fall>.5 or a.broken>0 or (kn>.6 and a.defeat<=0 and a.groin<=0) or a.lost>0
 	stars.position=B.xyz(base+fd*fall*1.57,(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
 	if custom:
@@ -519,8 +519,9 @@ func draw(a,game,jaw):
 	if a.lost>0: shake+=[sin(now*25)*.3,sin(now*9)*.16,0.0][a.lost_kind]*B.sat(a.lost/.25)
 	# Coming round after a double signature combo: slow, heavy head shakes.
 	# Shaking his head along with the wagging glove. Doubled over: a shiver.
+	if a.defeat>0: shake+=sin(now*4.5)*.13*a.defeat   # shaking his head: not happy
 	if a.deny>0: shake+=sin(now*7.5)*.12*a.deny
-	if a.groin>0: shake+=sin(now*31)*.035*a.groin
+	if a.groin>0: shake+=sin(now*31)*.035*a.groin+(sin(now*5.5)*.12*a.groin if a.foul_hard else 0.0)
 	if a.stagger>0: shake+=sin(now*11)*.26*B.sat(a.stagger/.4)*B.sat((a.STAGGER_KNEE-a.stagger)/.5 if a.stagger_kind==0 else 1.0)
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)

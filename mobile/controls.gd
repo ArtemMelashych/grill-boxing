@@ -17,6 +17,9 @@ var double=Vector2.ZERO
 var last_tap=-1
 var last_tap_ms=-100000
 const DOUBLE_MS=320
+# Double tap ▼ arms a low blow for a punch thrown within GROIN_MS.
+const GROIN_MS=700
+var groin_until=-100000
 const KEY_DIRS={KEY_D:Vector2.RIGHT,KEY_RIGHT:Vector2.RIGHT,KEY_A:Vector2.LEFT,KEY_LEFT:Vector2.LEFT,KEY_W:Vector2.UP,KEY_UP:Vector2.UP,KEY_S:Vector2.DOWN,KEY_DOWN:Vector2.DOWN}
 
 static func sector(v): return posmod(roundi(v.angle()/(PI/4)),8)
@@ -25,7 +28,8 @@ func tapped(v):
 	var s=sector(v)
 	var ms=Time.get_ticks_msec()
 	if s==last_tap and ms-last_tap_ms<DOUBLE_MS:
-		double=Vector2.from_angle(s*PI/4)
+		if s==2: groin_until=ms+GROIN_MS   # ▼▼: the next punch goes below the belt
+		else: double=Vector2.from_angle(s*PI/4)
 		last_tap=-1
 	else:
 		last_tap=s
@@ -48,6 +52,7 @@ func clear():
 	punch=-1
 	right_release=false
 	double=Vector2.ZERO
+	groin_until=-100000
 	last_tap=-1
 	fingers.clear()
 	keys.clear()
@@ -113,7 +118,9 @@ func sample():
 	v=v.sign().normalized()
 	var m=move if move else v
 	# Down arrow held (straight down, not a diagonal) as the punch goes: it goes to the body.
-	var cmd={move=m,hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release,low=m.y>.6 and absf(m.x)<.45,double=double}
+	var groin=punch>=0 and Time.get_ticks_msec()<groin_until
+	if groin: groin_until=-100000
+	var cmd={groin=groin,move=m,hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release,low=m.y>.6 and absf(m.x)<.45,double=double}
 	punch=-1
 	right_release=false
 	double=Vector2.ZERO

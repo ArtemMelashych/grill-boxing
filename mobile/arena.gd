@@ -244,6 +244,8 @@ func update(game,dt,sound):
 	if game.phase=="count": push=1.0-B.curve((3.0-game.wait-1.05)/2.4)
 	tv=lerpf(tv,push,1-exp(-dt*(5.0 if push>tv else 3.0)))
 	distance*=1.0-.22*tv
+	# After the final bell the camera slowly pulls back from the whole ring.
+	if game.phase=="end": distance*=1.0+.42*B.curve(game.end_t/6.0)
 	var center=(a.pos+b.pos)*.5+down.fall_dir*ko*Vector2(.62,.94)
 	focus=focus.lerp(B.xyz(center,1.43+down.lift*.62-.42*ko if down.over else (1.95 if game.phase=="intro" else 1.52+.12*tv)),f)
 	pitch=lerpf(pitch,.27+.44*align+.044*depth+.18*ko,1-exp(-dt*7))

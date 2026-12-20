@@ -347,6 +347,18 @@ func arrows_and_foul_tests():
 			g.tick([frame(),frame()])
 		if g.pair[1].received==1 and g.pair[1].energy<e1-3: body+=1
 	check(body>=4,"body jab lands and drains stamina")
+	# ▼ + punch into a covered-up fighter is a clean body shot, never a foul.
+	var clean=true
+	for n in 8:
+		g=fight_at(1.5)
+		for i in 10: g.tick([frame(),frame(Vector2.ZERO,-1,true)])
+		cmd=frame(Vector2.ZERO,n%2)
+		cmd.low=true
+		g.tick([cmd,frame(Vector2.ZERO,-1,true)])
+		for i in 80:
+			g.tick([frame(),frame(Vector2.ZERO,-1,true)])
+			if g.phase=="foul": clean=false
+	check(clean,"plain body shot never fouls")
 	# A body hook into a fighter bobbing under it behind his guard: a low blow; the clock stops,
 	# he doubles over, then the bout goes on. The third one disqualifies.
 	var fouls=0
@@ -360,7 +372,7 @@ func arrows_and_foul_tests():
 		g.pair[0].energy=100
 		for i in 10: g.tick([frame(),frame(Vector2.ZERO,-1,true)])
 		cmd=frame(Vector2.ZERO,1)
-		cmd.low=true
+		cmd.groin=true
 		g.tick([cmd,frame(Vector2.ZERO,-1,true)])
 		for i in 80:
 			g.tick([frame(),frame(Vector2.ZERO,-1,true)])
@@ -368,7 +380,7 @@ func arrows_and_foul_tests():
 		if g.phase=="foul":
 			fouls+=1
 			var clock=g.remaining
-			for i in 900:
+			for i in 1200:   # a right-hand low blow keeps him down longer
 				if g.phase!="foul": break
 				bent=maxf(bent,g.pair[1].groin)
 				g.tick([frame(Vector2.ZERO,0),frame(Vector2.ZERO,0)])
@@ -377,6 +389,25 @@ func arrows_and_foul_tests():
 	check(fouls==2 and bent>.9,"low blows double him over")
 	check(resumed,"bout goes on after a low blow")
 	check(g.phase=="end" and g.dq and g.winner==1,"second low blow disqualifies")
+
+func ending_tests():
+	# Decision, DQ (victim still on his knee) and draw: the winner celebrates, the loser kneels, the card fades in.
+	for kind in 3:
+		var g=fight_at(1.6)
+		if kind==1: g.pair[0].kneel=1.0
+		g.finish(-1 if kind==2 else 0,false)
+		var won=0.0
+		var lost=0.0
+		var inside=true
+		for i in 960:
+			g.tick([frame(),frame()])
+			if kind<2:
+				won=maxf(won,g.pair[0].victory)
+				lost=maxf(lost,g.pair[1].defeat)
+			for a in g.pair: inside=inside and absf(a.pos.x)<=preload("res://boxer.gd").LIMIT.x+.01 and absf(a.pos.y)<=preload("res://boxer.gd").LIMIT.y+.01
+		check(g.card_alpha()>.99,"results card shows after the celebration")
+		check(inside,"victory lap stays inside the ropes")
+		if kind<2: check(won>.99 and lost>.99 and g.pair[0].kneel==0.0,"winner celebrates, loser kneels")
 
 func bot_foul_tests():
 	# Once the bot has fouled, it throws no more body punches, so it can never foul twice.
@@ -388,7 +419,7 @@ func bot_foul_tests():
 		var low=0
 		for i in 6000:
 			var cmd=b.sample(g)
-			if cmd.get("low",false): low+=1
+			if cmd.get("groin",false): low+=1
 			g.tick([frame(),cmd])
 			if g.phase!="fight": break
 		check(low==0,"bot never goes low after a foul")
@@ -413,6 +444,7 @@ func auto_release_tests():
 func _initialize():
 	auto_release_tests()
 	bot_foul_tests()
+	ending_tests()
 	arrows_and_foul_tests()
 	combo_and_evade_tests()
 	last_hp_tests()

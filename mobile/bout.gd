@@ -23,6 +23,8 @@ var notice=0.0
 var status=""
 var pop=""
 var winner=-1
+var end_t=0.0          # seconds since the final bell: celebration, then the results card
+var lap_from=Vector2.ZERO
 var knockout=false
 var tick_id=0
 var last_action=0.0
@@ -122,7 +124,18 @@ func finish(i,ko):
 	winner=i
 	knockout=ko
 	phase="end"
+	end_t=0.0
 	cheer=1.0
+	for a in pair:
+		if a.hp>0: a.cancel_hands()
+		a.stagger=0.0
+		a.deny=0.0
+		a.groin=0.0
+		a.bounce=0.0
+		a.glove_up=0.0
+		a.foul_hard=false
+		if a.hp>0: a.kneel=0.0   # a disqualification can come while the victim is still down on a knee
+	if i>=0: lap_from=pair[i].pos
 	status=""
 	pop=""
 	changed.emit()
@@ -224,10 +237,67 @@ func gloves_touch():
 			a.touch_w=0.0
 			a.touch_back=0.0
 
+# After the final bell. The winner punches a glove up, jogs half a lap round the back of the
+# ring, stops facing the crowd and bows, then goes back to celebrating. The loser sinks to one
+# knee, a glove propped on the canvas, head hanging and shaking. A knocked-out loser stays down.
+const LAP=Vector2(3.0,1.5)
+const CARD_AT=5.0   # the results card starts fading in
+func celebrate():
+	var t=end_t
+	for a in pair:
+		if a.hp<=0: continue
+		var other=pair[1-a.id]
+		a.attack=-1
+		a.guard=move_toward(a.guard,0,DT*4)
+		a.vel=Vector2.ZERO
+		if winner<0:
+			a.pose(now,other.profile.head_height)
+			continue
+		if a.id!=winner:
+			a.defeat=Boxer.curve((t-.15)/.9)
+			# Turned three-quarters to the camera so the kneel reads.
+			var side=Vector2(-signf(a.pos.x if a.pos.x else 1.0)*.75,1).normalized()
+			a.dir=a.dir.rotated(clampf(a.dir.angle_to(side),-2.5*DT,2.5*DT))
+			a.kneel=a.defeat
+			a.footwork(notify)
+			a.pose(now,other.profile.head_height)
+			continue
+		# Half a lap round the back of the ring (away from the camera, so the loser stays in view).
+		var a0=atan2(lap_from.y/LAP.y,lap_from.x/LAP.x)
+		var turn=-PI if cos(a0)>0 else PI
+		var lap=Boxer.curve((t-.55)/2.9)
+		var angle=a0+turn*lap
+		var on_lap=Vector2(cos(angle)*LAP.x,sin(angle)*LAP.y)
+		var goal=lap_from.lerp(on_lap,Boxer.curve((t-.55)/.5))
+		# Never through the kneeling loser.
+		var clear=a.profile.body_radius+other.profile.body_radius+.25
+		if goal.distance_to(other.pos)<clear: goal=other.pos+(goal-other.pos).normalized()*clear
+		goal=goal.clamp(-Boxer.LIMIT,Boxer.LIMIT)
+		a.vel=(goal-a.pos)/DT
+		a.pos=goal
+		# Faces where he runs, then turns to the crowd (the camera) to bow.
+		var face=Vector2(-signf(a.pos.x if a.pos.x else 1.0)*.75,1).normalized() if t>3.3 or a.vel.length()<.3 else a.vel.normalized()
+		a.dir=a.dir.rotated(clampf(a.dir.angle_to(face),-6*DT,6*DT))
+		a.bow_w=Boxer.curve((t-3.6)/.35)*(1-Boxer.curve((t-4.45)/.4))
+		a.victory=Boxer.curve(t/.4)*(1-Boxer.curve((t-3.45)/.2))+Boxer.curve((t-4.75)/.35)
+		a.victory=minf(1,a.victory)
+		# Little hops of joy whenever he is not running or bowing.
+		var hop=(1-Boxer.curve((t-.5)/.2))+Boxer.curve((t-4.8)/.3)
+		a.bounce=.06*minf(1,hop)*absf(sin(t*7.5))
+		a.gait=lerpf(a.gait,Boxer.sat(a.vel.length()/2.45),DT*16)
+		a.walk+=DT*(2+a.vel.length()*4.3)
+		a.footwork(notify)
+		a.pose(now,other.profile.head_height)
+
+func card_alpha():
+	if phase!="end": return 1.0
+	return Boxer.curve((end_t-(1.2 if winner<0 else CARD_AT))/.9)
+
 # Low blow: gong, the clock stops, the offender is sent off to a neutral distance while the
 # victim doubles over, hops it off on his heels, then raises a glove; gong again and they go on.
 # First foul a warning, the second one disqualifies.
 const FOUL_TIME=5.3
+const FOUL_TIME_HARD=7.4   # a low blow with the right: down on a knee, then squats
 func start_foul(v):
 	var o=pair[1-v.id]
 	foul_pending=-1
@@ -246,7 +316,7 @@ func start_foul(v):
 	var who=label(o.id)
 	if o.fouls==1: status="Удар ниже пояса  ·  предупреждение: "+who
 	else: status="Второй удар ниже пояса  ·  дисквалификация: "+who
-	notice=FOUL_TIME
+	notice=FOUL_TIME_HARD if v.foul_hard else FOUL_TIME
 	last_action=now
 	changed.emit()
 	event.emit("gong",null,false)
@@ -256,11 +326,22 @@ func foul_tick():
 	foul_t+=DT
 	var v=pair[foul_victim]
 	var o=pair[1-foul_victim]
+	var hard=v.foul_hard
 	var t=foul_t
-	v.groin=Boxer.curve(t/.22)*(1-.6*Boxer.curve((t-3.0)/1.3))*(1-Boxer.curve((t-4.2)/.6))
-	v.bounce=.06*absf(sin(t*9.5))*Boxer.curve((t-3.0)/.3)*(1-Boxer.curve((t-4.1)/.3))
-	v.glove_up=Boxer.curve((t-4.35)/.35)*(1-Boxer.curve((t-FOUL_TIME+.15)/.15))
-	o.deny=Boxer.curve((t-.5)/.35)*(1-Boxer.curve((t-4.6)/.5))
+	if hard:
+		# With the right: doubled over, he sinks to one knee clutching himself and rocks there;
+		# gets up slowly, does two deep squats to shake it off, then raises his glove.
+		v.groin=1.15*Boxer.curve(t/.2)*(1-Boxer.curve((t-3.3)/.5))
+		v.kneel=Boxer.curve((t-.35)/.45)*(1-Boxer.curve((t-3.1)/.7))
+		var sq=t-3.95
+		v.bounce=-.3*pow(sin(PI*sq/.85),2) if sq>0 and sq<1.7 else 0.0
+		v.glove_up=Boxer.curve((t-5.85)/.35)*(1-Boxer.curve((t-FOUL_TIME_HARD+.15)/.15))
+		o.deny=Boxer.curve((t-.5)/.35)*(1-Boxer.curve((t-6.1)/.5))
+	else:
+		v.groin=Boxer.curve(t/.22)*(1-.6*Boxer.curve((t-3.0)/1.3))*(1-Boxer.curve((t-4.2)/.6))
+		v.bounce=.06*absf(sin(t*9.5))*Boxer.curve((t-3.0)/.3)*(1-Boxer.curve((t-4.1)/.3))
+		v.glove_up=Boxer.curve((t-4.35)/.35)*(1-Boxer.curve((t-FOUL_TIME+.15)/.15))
+		o.deny=Boxer.curve((t-.5)/.35)*(1-Boxer.curve((t-4.6)/.5))
 	# Off he strolls round the ring, keeping his distance, as if nothing had happened.
 	var away=o.pos-v.pos
 	var step=away.normalized()*.8 if away.length()<2.6 else away.normalized().orthogonal()*.42*signf(sin(t*.9+1.0))
@@ -272,7 +353,9 @@ func foul_tick():
 		dq=true
 		finish(v.id,false)
 		return
-	if t>=FOUL_TIME:
+	if t>=(FOUL_TIME_HARD if hard else FOUL_TIME):
+		v.foul_hard=false
+		v.kneel=0.0
 		v.groin=0.0
 		v.bounce=0.0
 		v.glove_up=0.0
@@ -619,6 +702,9 @@ func tick(inputs):
 					event.emit("bell",null,true)
 		"foul":
 			foul_tick()
+		"end":
+			end_t+=DT
+			celebrate()
 		"break":
 			wait-=DT
 			break_t+=DT

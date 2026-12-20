@@ -409,9 +409,13 @@ func draw_frame():
 			draw_getup(Vector2(x,center+80),74.0)
 			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
-		if not OS.has_feature("mobile") and not pad.touch_active: txt("Стрелки/WASD    Q  Прямой    E  Хук    Z  Апперкот    R  Блок    ↓+удар  в корпус    R+→→  толчок    ←←  отскок",x,bottom-28,15,MILK,true,6)
+		if not OS.has_feature("mobile") and not pad.touch_active: txt("Стрелки/WASD    Q  Прямой    E  Хук    Z  Апперкот    R  Блок    ↓+удар  в корпус    ↓↓+удар  в пах    R+→→  толчок    ←←  отскок",x,bottom-28,15,MILK,true,6)
 		return
 	var paused=game.phase=="pause"
+	if game.phase=="end":
+		fade=game.card_alpha()
+		if fade<1.0: buttons.append([Rect2(Vector2.ZERO,size),"skip_end"])   # a tap brings the card up at once
+		if fade<.02: return
 	var cy=center+10 if game.phase=="intro" else center+6
 	var w=minf(620,area.size.x-32) if game.phase=="intro" else minf(422,area.size.x-32)
 	var h=250 if game.phase=="intro" else minf(310 if paused else 388,area.size.y-32)
