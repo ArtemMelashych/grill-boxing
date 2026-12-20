@@ -5,7 +5,7 @@ on:
     paths: ['mobile/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: true
@@ -133,3 +133,36 @@ jobs:
         with:
           name: GrillBoxing-iOS-Xcode-unsigned
           path: mobile/build/ios/
+
+  publish-web:
+    needs: builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the GitHub Pages branch
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          path: site
+          persist-credentials: true
+      - name: Download browser build
+        uses: actions/download-artifact@v5
+        with:
+          name: GrillBoxing-Web-test
+          path: web
+      - name: Publish Godot game and preserve the previous browser game
+        run: |
+          set -eu
+          mkdir -p site/classic
+          if test -f site/index.html && ! test -f site/classic/index.html; then cp site/index.html site/classic/index.html; fi
+          cp -a web/. site/
+          touch site/.nojekyll
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No browser build changes to publish."
+          else
+            git commit -m "Publish Godot online game"
+            git push origin HEAD:main
+          fi
