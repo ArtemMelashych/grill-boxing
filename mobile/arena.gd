@@ -59,7 +59,6 @@ func _ready():
 	# The ring is about 10 m across: a tighter shadow range spends the map's texels on it, so edges come out crisp.
 	key.directional_shadow_max_distance=10
 	key.shadow_normal_bias=.45
-	key.shadow_blur=1.4
 	rim.rotation_degrees=Vector3(-28,151,0)
 	rim.light_color=Color("c7d9ff")
 	rim.light_energy=.38
@@ -190,6 +189,9 @@ func quality(enabled):
 	RenderingServer.directional_shadow_atlas_set_size(1024 if low else 2048,true)
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
 	key.shadow_enabled=true
+	key.shadow_blur=1.4 if low else 1.85
+	key.shadow_opacity=1.0 if low else .91
+	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low else Viewport.MSAA_2X
 	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
 	key.light_energy=.82 if not low else .53
 	rim.light_color=Color("c7d9ff") if not low else Color("d4e4ff")
@@ -208,7 +210,9 @@ func resize():
 	var w=maxf(height*ratio,height*get_viewport().get_visible_rect().size.aspect())
 	bg.mesh.size=Vector2(w,w/ratio)
 	var pixels=maxf(1,size.x*size.y)
-	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)/pixels),.42,1.0)
+	# A slight bilinear upscale softens the 3D image without filtering the HUD.
+	var scale_limit=1.0 if low else .94
+	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)/pixels),.42,scale_limit)
 
 func fx(kind,b,strong):
 	if kind!="hit": return
