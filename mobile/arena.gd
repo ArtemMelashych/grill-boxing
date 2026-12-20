@@ -99,7 +99,6 @@ func _ready():
 				mat.set_shader_parameter("dye",Color(["da2423","276dce","ffffff","df2721"][i]))
 				mat.set_shader_parameter("along",half)
 				mat.set_shader_parameter("edge",float(s))
-				mat.set_shader_parameter("front",axis==1 and s>0)
 				rope.material_override=mat
 				rope.cast_shadow=0
 				add_child(rope)
@@ -254,10 +253,14 @@ func update(game,dt,sound):
 	camera.position=focus+Vector3(sin(now*211)*game.shake,boom*sin(pitch)+cos(now*187)*game.shake,boom*cos(pitch))
 	camera.look_at(focus)
 	outside.visible=down.over
-	var screen=Vector2.ZERO
 	for p in game.pair:
+		if warm_left==0 and game.phase=="intro" and game.select<2 and p.id!=game.select:
+			dolls[p.id].show_in_lobby(true)
+			continue
 		dolls[p.id].draw(p,game,sound.jaw(p.id))
-		screen[p.id]=camera.unproject_position(B.xyz(p.pos,1.4)).x/get_viewport().get_visible_rect().size.x
+	for p in game.pair:
+		if dolls[p.id].concealed: continue
+		dolls[p.id].fit_gloves(p,dolls[1-p.id])
 	if drops_alive:
 		drops_alive=false
 		var mm=drop_draw.multimesh
@@ -325,4 +328,3 @@ func update(game,dt,sound):
 			mat.set_shader_parameter("pressure",r.bend*lerpf(1,load_ratio,B.sat(r.sag*6)))
 			mat.set_shader_parameter("sag",r.sag*load_ratio)
 			mat.set_shader_parameter("center",r.at)
-			if r.axis==1 and r.s>0: mat.set_shader_parameter("fighters",screen)

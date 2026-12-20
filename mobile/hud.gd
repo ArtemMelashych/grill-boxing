@@ -26,11 +26,6 @@ func a(c):
 	return Color(c.r,c.g,c.b,c.a*fade)
 # Lobby fighter cards, by model index.
 const ROLES=["УНИВЕРСАЛ","СКОРОСТНОЙ","ТАНК","НОКАУТЁР"]
-const ABOUT=[
-	["Ровный во всём: быстрые руки,","крепкий удар, долго не выдыхается."],
-	["Самый быстрый на ринге. Бьёт слабее,","зато чаще и легко уходит от ударов."],
-	["Держит любой удар и не устаёт","до самого гонга. Его не перебить."],
-	["Самый тяжёлый удар. Медленный,","но один супер-хук решает раунд."]]
 var drag_from=-1.0
 var drag=0.0
 var card_anim=0.0
@@ -92,7 +87,13 @@ func draw_select():
 	var role_w=bold.get_string_size(ROLES[k],HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(17*s)).x+36*s
 	panel(Rect2(mx-role_w*.5,y+112*s,role_w,32*s),col,10)
 	txt(ROLES[k],mx,y+128*s,roundi(17*s))
-	for j in 2: txt(ABOUT[k][j],mx,y+(167+j*24)*s,roundi(17*s),MILK,false)
+	var sig_move=prof.signature()
+	ltxt(sig_move.title.to_upper(),pad_x,y+181*s,roundi(19*s),GOLD)
+	for j in 3:
+		var bx=right-(2-j)*57*s-22*s
+		var lit=game.pair[i].demo_hand==j and game.pair[i].ext>.3
+		panel(Rect2(bx-22*s,y+162*s,44*s,38*s),GOLD if lit else col,9)
+		txt(["Л","П","А"][sig_move.hands[j]],bx,y+181*s,roundi(21*s),INK if lit else MILK)
 	var stats=[["СКОРОСТЬ",prof.speed],["СИЛА",prof.power],["ВЫНОСЛИВОСТЬ",prof.stamina],["ДОСЯГАЕМОСТЬ",prof.reach]]
 	for j in 4:
 		var sy=y+(232+j*38)*s

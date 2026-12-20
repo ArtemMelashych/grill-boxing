@@ -1,45 +1,41 @@
 shader_type spatial;
-// Glossy boxing-glove leather: smooth highlight, darker creases toward the cuff and palm,
-// a stitched seam over the back of the hand and a soft sheen on the rim.
 uniform sampler2D skin : source_color, filter_linear_mipmap;
 uniform vec3 tint : source_color = vec3(1.0);
-// Mesh bounds in local space, so the effects scale with the glove.
-uniform vec3 center = vec3(0.0);
-uniform vec3 extent = vec3(0.21, 0.225, 0.265);
-// Which local axis points from cuff to knuckles (+1 or -1 along z).
-uniform float forward = 1.0;
-varying vec3 q;
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+uniform float handed = 1.0;
+uniform vec4 press = vec4(0.0);
+varying vec3 p;
+varying vec3 projection;
 
 void vertex() {
-	q = (VERTEX - center) / extent; // roughly -1..1 on each axis
+	p = VERTEX * vec3(handed, 1.0, 1.0);
+	projection = NORMAL * NORMAL;
+	if (press.w > 0.0) {
+		vec3 n = press.xyz;
+		float dist = dot(VERTEX, n);
+		float pad = smoothstep(-0.13, 0.015, VERTEX.z);
+		float weight = smoothstep(0.035, 0.252, dist) * pad;
+		vec3 tangent = VERTEX - dist * n;
+		VERTEX += (tangent * 1.65 - n) * weight * press.w;
+		NORMAL = normalize(mix(NORMAL, n, weight * press.w * 6.0));
+	}
 }
 
 void fragment() {
-	vec3 base = texture(skin, UV).rgb * tint;
-	float along = q.z * forward; // -1 at the cuff, 1 at the knuckles
-	// Creases gather toward the cuff and under the palm.
-	float crease = smoothstep(-0.2, -0.95, along) * 0.35 + smoothstep(0.1, -0.9, q.y) * 0.22;
-	// Seam along the back of the hand with dashed stitching on both sides.
-	float seam_x = abs(q.x);
-	float on_back = smoothstep(0.0, 0.35, q.y) * smoothstep(0.85, -0.3, along);
-	float groove = smoothstep(0.07, 0.0, seam_x) * on_back;
-	float stitch_line = smoothstep(0.035, 0.0, abs(seam_x - 0.12)) * on_back;
-	float dash = step(0.45, fract(along * 14.0));
-	vec3 col = base * (1.0 - crease) * (1.0 - 0.28 * groove);
-	col = mix(col, vec3(0.95, 0.93, 0.88), stitch_line * dash * 0.85);
-	// Leather grain varies the gloss slightly.
-	float grain = noise(UV * 90.0);
-	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	ALBEDO = col;
-	ROUGHNESS = mix(0.22, 0.4, grain) + 0.25 * crease;
-	SPECULAR = 0.72;
-	// Rim sheen sells the lacquered look under arena lights.
-	EMISSION = base * 0.18 * pow(1.0 - facing, 3.0);
+	vec3 base = (texture(skin,p.yz).rgb*projection.x + texture(skin,p.xz).rgb*projection.y
+		+ texture(skin,p.xy).rgb*projection.z) * tint;
+	float palm = 1.0 - smoothstep(-0.14, 0.015, p.y);
+	float cuff = 1.0 - smoothstep(-0.15, -0.07, p.z);
+	float thumb = step(0.75, COLOR.r);
+	float fingers = step(0.25, COLOR.r) - thumb;
+	float root = 1.0 - smoothstep(0.0, 0.105, length(p.xy-vec2(0.118,-0.062)));
+	float fold = 1.0 - smoothstep(0.0,0.058,abs(p.z+0.006));
+	float seam = abs(p.y + 0.034 + 0.025*p.z + thumb*0.065);
+	float edge = (1.0-smoothstep(0.001,0.006,seam))*smoothstep(0.09,0.15,abs(p.x))*(1.0-cuff);
+	float wrist = 1.0-smoothstep(0.001,0.009,abs(p.z+0.139));
+	float shade = 0.18*palm + 0.17*cuff + 0.34*root + 0.22*fold*palm + 0.12*fingers;
+	float stitch = (1.0-smoothstep(0.001,0.003,abs(seam-0.009))) * step(0.42,fract(p.z*58.0)) * smoothstep(0.135,0.17,abs(p.x));
+	ALBEDO = base * (1.0-shade) * (1.0-0.46*edge-0.32*wrist) + vec3(0.14)*stitch;
+	EMISSION = base * (0.055 + 0.045*thumb);
+	ROUGHNESS = clamp(0.39 + 0.15*palm + 0.1*cuff - 0.17*max(base.r,base.b),0.29,0.62);
+	SPECULAR = 0.48;
 }

@@ -41,6 +41,8 @@ var swapped=false
 var pop_until=0.0
 # Lobby: 0 picking your fighter, 1 picking the opponent, 2 difficulty and start.
 var select=0
+var demo_clock=0.0
+var demo_slot=-1
 var slide=0.0   # metres the newly picked fighter still has to slide in from the side
 var rng=RandomNumberGenerator.new()
 
@@ -53,11 +55,14 @@ func label(i):
 
 func choose(i,k):
 	if phase not in ["intro","end"]: return
+	demo_clock=0.0
 	picks[i]=posmod(k,roster.size())
 	pair[i].profile=roster[picks[i]]
 	changed.emit()
 
 func reset(recover=false):
+	demo_slot=-1
+	slide=0.0
 	var old=pair
 	pair=[]
 	for i in 2:
@@ -435,10 +440,15 @@ func tick(inputs):
 		return
 	match phase:
 		"intro":
+			if demo_slot!=select:
+				demo_slot=select
+				demo_clock=0.0
+				slide=0.0
+			demo_clock=fmod(demo_clock+DT,Boxer.SHOW_PERIOD)
 			slide-=slide*(1-exp(-DT*11))
 			for a in pair:
 				a.pos.x=-a.dir.x*2.83+(slide if a.id==select else 0.0)
-				for f in 2: a.feet[f].x=a.pos.x+(2*f-1)*a.dir.x*.33
+				a.showcase(demo_clock if a.id==select else 0.0)
 				a.pose(now,pair[1-a.id].profile.head_height)
 		"count":
 			var prev=ceili(wait)

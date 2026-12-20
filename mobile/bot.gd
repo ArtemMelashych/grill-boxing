@@ -85,7 +85,7 @@ func sample(game):
 	if charging:
 		var reply=load_super(game,me,foe)
 		if reply: return reply
-	if me.attack<0: followed=false
+	if me.attack<0 or me.contact<0: followed=false
 	elif me.contact>=0 and not followed and foe.hp>0:
 		followed=true
 		if rng.randf()<FOLLOW[level]:
@@ -94,6 +94,11 @@ func sample(game):
 			match me.attack:
 				0: next_hand=1 if rng.randf()<.6 and me.energy>=Boxer.COST[1]+4 else 0
 				1: next_hand=2 if close and me.energy>=Boxer.COST[2]+4 else -1
+			var series=me.profile.signature().hands
+			if me.combo>=2 and me.chain.slice(-2)==series.slice(0,2):
+				if close or series[2]!=2: next_hand=series[2]
+			elif me.combo>0 and me.chain[-1]==series[0]:
+				next_hand=series[1]
 			if next_hand>=0 and me.energy>=Boxer.COST[next_hand]:
 				return {move=me.pos.direction_to(foe.pos)*.2,hand=next_hand,block=false}
 	var counter=punish(game,me,foe)

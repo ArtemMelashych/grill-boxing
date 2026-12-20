@@ -191,6 +191,14 @@ var charge_broken := false   # knocked out of the wind-up: the release that foll
 var swing_through := 0.0   # a missed super hook carrying on past the target
 var impact := 0.0
 var last_contact := Vector3.ZERO
+var pad_time=[-1.0,-1.0]
+var pad_depth=[0.0,0.0]
+var pad_axis=[Vector3.ZERO,Vector3.ZERO]
+
+func compress_pad(hand,axis,depth,now):
+	pad_time[hand]=now
+	pad_axis[hand]=axis
+	pad_depth[hand]=depth
 
 static func sat(x):
 	return clampf(x,0,1)
@@ -488,6 +496,65 @@ func separate_limbs(mid,toward,touch):
 		boot-=n*maxf(0,(boot-plane).dot(n)+.32)
 		feet[j]=joint_limit(boot,.38)
 
+# Menu timing: start, duration. The first three punches match the fighter card.
+const SHOW_PERIOD=3.35
+var demo_hand=-1
+const ROUTINES=[
+	[[.36,.30],[.68,.30],[1.01,.47]],
+	[[.62,.26],[.89,.38],[1.28,.27]],
+	[[.87,.52],[1.42,.34],[1.81,.53]],
+	[[.36,.32],[.72,.46],[1.25,.57]]]
+
+func showcase(clock):
+	demo_hand=-1
+	var k=clampi(profile.model_index,0,3)
+	var beat=clock*TAU/SHOW_PERIOD
+	var ready=curve(clock/.3)*(1-curve((clock-SHOW_PERIOD+.38)/.38))
+	attack=-1
+	t=0.0
+	guard=0.0
+	slip=Vector2.ZERO
+	lean=0.0
+	tilt=0.0
+	gait=0.0
+	var step=0.0
+	if ready>0:
+		walk=beat*(8 if k==1 else 5)
+		gait=(.68 if k==1 else .27)*ready
+		for i in 3:
+			var punch=ROUTINES[k][i]
+			var progress=(clock-punch[0])/punch[1]
+			if progress>=0 and progress<1:
+				attack=profile.signature().hands[i]
+				demo_hand=i
+				var load_end=.16 if attack==0 else .26
+				var hit=.46
+				if progress<load_end:
+					t=START[attack]*curve(progress/load_end)
+				elif progress<hit:
+					t=lerpf(START[attack],LAND[attack],(progress-load_end)/(hit-load_end))
+				else:
+					t=lerpf(LAND[attack],END[attack],sat((progress-.54)/.46))
+				arc=REACH[attack]*profile.reach
+				step=curve(progress/hit)*(1-curve((progress-.54)/.46))
+				break
+		match k:
+			0: guard=.8*curve((clock-1.54)/.19)*(1-curve((clock-2.24)/.26))
+			1:
+				var dodge=curve((clock-.19)/.23)*(1-curve((clock-.43)/.23))
+				slip=dir.orthogonal()*(.32*dodge-.17*sin(beat*3)*ready)
+				lean=.2*dodge
+			2:
+				guard=curve((clock-.19)/.22)*(1-curve((clock-.64)/.24))
+				tilt=-dir.x*.21*guard*sin(beat*3)
+			3:
+				lean=.17*curve((clock-1.07)/.19)*(1-curve((clock-1.30)/.2))
+				tilt=dir.x*.22*step
+		pos+=dir*(.105*step)
+	for j in 2:
+		var stride=(.33 if j else -.33)+(.09 if j else -.105)*step
+		feet[j]=xyz(pos+dir*stride+dir.orthogonal()*(.2 if j else -.2),.052*sin(PI*step) if j else 0.0)
+
 func pose(now,target_height):
 	var h=maxi(0,attack)
 	var u=t if attack>=0 else 0.0
@@ -668,6 +735,13 @@ func resolve(b,c,now,emit):
 	if charged: power*=2.5
 	b.last_contact=c.get("point",b.head)
 	b.impact=stamina_impact*profile.power*c.zone_scale*(1.55 if charged else 1.0)
+	var guard_hand=0 if b.last_contact.distance_squared_to(b.fists[0])<b.last_contact.distance_squared_to(b.fists[1]) else 1
+	var target=b.fists[guard_hand] if c.block else (b.head if c.zone=="head" else b.torso)
+	var axis=b.last_contact.direction_to(target)
+	if axis.is_zero_approx(): axis=xyz(dir,0)
+	var depth=clampf(.012+.026*b.impact*(1.0 if hard else .65),.012,.052)
+	compress_pad(mini(1,h),axis,depth*(.8 if c.block else 1.0),now)
+	if c.block: b.compress_pad(guard_hand,-axis,depth*.62,now)
 	if c.block:
 		if charged:
 			# The super hook hammers through the guard: a third of its damage and a big
@@ -702,7 +776,9 @@ func resolve(b,c,now,emit):
 		if combo>=3: combo_name=COMBOS.get(",".join(chain.slice(-3).map(func(x): return str(x))),"")
 		if combo>=2 and not combo_name: combo_name=COMBOS.get(",".join(chain.slice(-2).map(func(x): return str(x))),"")
 		# Every clean hit in a chain lands a little harder; a named combination adds more.
-		combo_bonus=(1+.06*mini(combo-1,5))*(1.1 if combo_name else 1.0)
+		var special=combo>=3 and chain.slice(-3)==profile.signature().hands and not charged
+		if special: combo_name=profile.signature().title.to_upper()
+		combo_bonus=(1+.06*mini(combo-1,5))*(1.25 if special else (1.1 if combo_name else 1.0))
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
 		power*=c.zone_scale*randf_range(.92,1.08)

@@ -7,6 +7,49 @@ var faces=[]
 var boots=[]
 var socks=[]
 var gloves=[]
+var shells=[]
+var loaded_pad=[false,false]
+var elbows=[Vector3.ZERO,Vector3.ZERO]
+var hull=Transform3D.IDENTITY
+var hull_kind=0
+var concealed=false
+const HEIGHTS=[1.49,1.22,1.39,1.53]
+const RADII=[.449,.47,.55,.49]
+const TOP_RADII=[.449,.475,.455,.51]
+
+# Work in the tilted body frame, including the pose on the canvas.
+func clearance(point:Vector3,radius:float,outside:Vector3) -> Vector3:
+	var h=clampf((point-hull.origin).dot(hull.basis.y),.24,HEIGHTS[hull_kind])
+	var delta=point-(hull.origin+hull.basis.y*h)
+	var limit=radius+lerpf(RADII[hull_kind],TOP_RADII[hull_kind],smoothstep(.38,1.06,h))
+	var sq=delta.length_squared()
+	if sq>=limit*limit: return Vector3.ZERO
+	if sq<.00001: return outside*limit
+	return delta*(limit/sqrt(sq)-1.0)
+
+# Resolve after both animated body transforms are current. Keep combat hitboxes independent.
+func fit_gloves(a,opponent):
+	if custom: return
+	for j in 2:
+		var g=gloves[j]
+		var outside=B.xyz(-a.dir.orthogonal()*(2*j-1),0)
+		var original=g.position
+		var offset=g.basis.z*.042
+		var thumb=g.basis*Vector3(.158*(2*j-1),-.104,.026)
+		var cuff=-g.basis.z*.215
+		for iteration in 3:
+			var start=g.position
+			for index in 2:
+				var target=opponent if index==0 else self
+				if target.custom or target.concealed: continue
+				g.position+=target.clearance(g.position+offset,.245,outside)
+				g.position+=target.clearance(g.position+thumb,.099,outside)
+				g.position+=target.clearance(g.position+cuff,.162,outside)
+			if start.is_equal_approx(g.position): break
+		var push=g.position-original
+		if push.length_squared()>.000001:
+			arms[j].set_instance_shader_parameter("joint",elbows[j]+push*.48)
+			arms[j].set_instance_shader_parameter("tip",g.position-g.basis.z.normalized()*.17)
 var arms=[]
 var legs=[]
 var skins=[]
@@ -100,22 +143,19 @@ func upgrade(parts):
 	for key in ["nose","mouth"]:
 		for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
 
-# Lacquered leather instead of a flat textured ball; the cuff just gets smooth shading.
-static func upgrade_glove(g):
+func upgrade_glove(g,hand):
 	var meshes=g.find_children("*","MeshInstance3D",true,false)
 	meshes.sort_custom(func(x,y): return x.get_aabb().size.z>y.get_aabb().size.z)
-	for m in meshes: smooth(m)
+	for m in meshes.slice(1): smooth(m)
 	var shell=meshes[0]
 	var src=shell.get_active_material(0)
+	shell.mesh=preload("res://glove_shape.gd").mesh(hand)
+	shells.append(shell)
 	var mat=ShaderMaterial.new()
 	mat.shader=preload("res://glove.gdshader")
 	mat.set_shader_parameter("skin",src.albedo_texture)
 	mat.set_shader_parameter("tint",src.albedo_color)
-	var box=shell.get_aabb()
-	mat.set_shader_parameter("center",box.get_center())
-	mat.set_shader_parameter("extent",box.size*.5)
-	# The cuff sits on the -z end, so the knuckles face +z.
-	mat.set_shader_parameter("forward",1.0)
+	mat.set_shader_parameter("handed",float(2*hand-1))
 	shell.material_override=mat
 
 # Shawarma (model 3): body and filling come from shawarma.glb (built in Blender by
@@ -226,7 +266,7 @@ func _init(pack,i,geo):
 		socks.append(make_sock(pack))
 		boots.append(pack.find_child("Boot%d%d"%[i,j],true,false))
 		gloves.append(pack.find_child("Glove%d%d"%[i,j],true,false))
-		upgrade_glove(gloves[-1])
+		upgrade_glove(gloves[-1],j)
 		arms.append(limb(true,geo))
 		legs.append(limb(false,geo))
 	stars=pack.find_child("Stars",true,false)
@@ -249,7 +289,7 @@ func shadow_casters():
 		parts+=shorts[k].find_children("*","GeometryInstance3D",true,false)
 	# Shawarma: the wrap casts a shadow; the filling and loose bits are too small to bother.
 	parts.append(bodies[3].find_child("BodyMesh",true,false))
-	# Keep the useful body shadow; skip tiny gloves and moving limb meshes.
+	parts+=shells
 	for part in parts:
 		if part is GeometryInstance3D: part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
@@ -323,6 +363,16 @@ func select(data):
 			part.material_override=skins[data.model_index]
 			part.set_instance_shader_parameter("arm",part in arms)
 
+func show_in_lobby(hidden):
+	if concealed==hidden: return
+	concealed=hidden
+	shadow.visible=not hidden
+	if custom:
+		custom.rig.visible=not hidden
+		return
+	for part in arms+legs+boots+gloves+[bodies[current.model_index],shorts[current.model_index]]:
+		part.visible=not hidden
+
 func deform(node,start,root,joint,tip):
 	node.set_instance_shader_parameter("start",start)
 	node.set_instance_shader_parameter("root",root)
@@ -388,6 +438,7 @@ static func spun(p,base,angle):
 	return c+(p-c).rotated(Vector3.UP,angle)
 
 func draw(a,game,jaw):
+	if concealed: show_in_lobby(false)
 	select(a.profile)
 	var k=a.profile.model_index
 	var now=game.now
@@ -401,6 +452,8 @@ func draw(a,game,jaw):
 	var fd=a.fall_dir
 	var d=a.dir
 	var side=-d.orthogonal()
+	# The wrist reference follows the fighter through turns and changes of side.
+	var hand_frame=Basis(B.xyz(d,0),Vector3.UP,B.xyz(side,0)).orthonormalized()
 	var age=maxf(0,a.down-a.land_time) if a.landed else 0.0
 	var u=fall if back else 0.0
 	var leg_side=d.orthogonal().rotated(d.orthogonal().angle_to(-fd.orthogonal())*B.curve(u/.68)) if back else d.orthogonal()
@@ -519,6 +572,8 @@ func draw(a,game,jaw):
 	var look=Vector2(clampf(.09*d.x-.16*turn+shake*.6+.05*sin(now*.9+id*3),-.3,.3),clampf(-.4*kn-.38*bow+.08*sin(now*.7+id),-.4,.3))
 	if a.lost>0: look=look.lerp(Vector2(cos(now*11),sin(now*11))*.32,B.sat(a.lost*4))   # eyes rolling round
 	if a.strike==2: body.rotate_object_local(Vector3.RIGHT,-.235*pain*(1-fall))
+	hull=body.transform
+	hull_kind=k
 	for j in 2:
 		var s=2*j-1
 		var trauma=a.damage[j]+a.damage[1-j]*.31
@@ -693,7 +748,25 @@ func draw(a,game,jaw):
 			elbow-=normal*maxf(0,(elbow-B.xyz((base+other.pos)*.5,0)).dot(normal)+.18)
 		var aim=elbow.direction_to(glove)
 		var inside=spun(B.xyz(base+d*a.bend*.4+fd*fall*.58,shoulder.y-.055),base,yaw)
+		elbows[j]=elbow
 		deform(arms[j],shoulder.lerp(inside,.44),shoulder.lerp(inside,-.105),elbow,glove-aim*.17)
 		gloves[j].position=glove
-		gloves[j].basis=Basis(Quaternion(Vector3.BACK,aim))*Basis(Vector3.BACK,s*.54+(-1.42*a.ext if active and upper else up*.62))
-		gloves[j].scale=Vector3.ONE*(1.09+(a.ext*.05 if active else 0.0))
+		# Solve both wrists as left hands, then reflect the right across the fighter's midline.
+		var lateral=hand_frame.z
+		var left_aim=aim.bounce(lateral) if j==1 else aim
+		var roll=-.54+(-1.42*a.ext if active and upper else up*.62)
+		var wrist_basis=Basis(Quaternion(lateral,left_aim))*hand_frame*Basis(Vector3.BACK,roll)
+		if j==1:
+			# The mesh already mirrors local X, including the thumb.
+			wrist_basis=Basis(-wrist_basis.x.bounce(lateral),wrist_basis.y.bounce(lateral),aim)
+		gloves[j].basis=wrist_basis
+		gloves[j].scale=Vector3.ONE*1.09
+		var elapsed=now-a.pad_time[j]
+		if elapsed>=0 and elapsed<.19:
+			var amount=a.pad_depth[j]*(1.0-B.curve((elapsed-.024)/.166))
+			var normal=gloves[j].basis.transposed()*a.pad_axis[j]
+			shells[j].material_override.set_shader_parameter("press",Vector4(normal.x,normal.y,normal.z,amount))
+			loaded_pad[j]=true
+		elif loaded_pad[j]:
+			shells[j].material_override.set_shader_parameter("press",Vector4.ZERO)
+			loaded_pad[j]=false

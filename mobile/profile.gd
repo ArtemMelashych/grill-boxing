@@ -1,6 +1,15 @@
 extends Resource
 class_name BoxerProfile
 
+const SIGNATURES=[
+	{"title":"Горячая тройка","hands":[0,0,1]},
+	{"title":"Хруст","hands":[0,1,0]},
+	{"title":"Тяжёлый пресс","hands":[1,0,1]},
+	{"title":"Вертел","hands":[0,1,2]}]
+
+func signature():
+	return SIGNATURES[clampi(model_index,0,3)]
+
 @export var title := "Сосиска"
 @export var model_index := 0
 @export var voice := "sausage"
