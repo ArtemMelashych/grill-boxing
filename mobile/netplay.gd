@@ -31,6 +31,21 @@ var ping_clock := 0
 var local_fighter_ready := false
 var remote_fighter_ready := false
 var _property_cache := {}
+var compact_peer := false
+const MATCH_FIELDS = [
+	"picks","phase","prior","now","remaining","round_no","wait","shake","cheer","status","pop","winner",
+	"end_t","knockout","downed","count_t","fill","rising","select","cameo","dq","referee_x","referee_z",
+	"referee_speed","referee_enabled","ref_pushing","separated","break_t","tick_id"]
+const FIGHTER_FIELDS = [
+	"shoe_release","landing_energy","rope_deflection","rope_push","rope_at","rope_down","rope_load","fall_length",
+	"support","rock_turn","low_attack","foul_hard","groin","bounce","defeat","deny","stagger","stagger_kind",
+	"windup","hook_level","shoulder_drive","hip_drive","pos","dir","vel","slip","hp","energy","damage","received",
+	"wins","guard","daze","broken","hit","hurt","last_hit","combo","strike","attack","t","drive","tilt","walk",
+	"gait","feet","active","head","torso","fists","y","bend","ext","wind","down","lift","over","landed","cleared",
+	"fall_dir","land_time","spin","twist","face_down","knockdown_fall","fall_pose","recovery","hang","hang_w",
+	"rope_n","floored","kneel","clinch_t","clinch_role","break_pose","charging_right","queued_charge",
+	"charged_attack","lost","lost_kind","super_hit_time","last_contact","pad_time","pad_depth","pad_axis",
+	"charge_w","lean","victory","bow_w","glove_up","exhaustion","rock_left","charge_time","fouls"]
 var pause_used := false
 var pause_remaining := 0.0
 var lobby_remaining := 30.0
@@ -101,24 +116,20 @@ func poll():
 		# snapshot then makes it work through stale state and fall farther behind.
 		# Keep the newest state in each run, but still deliver control messages in
 		# order around it (pause, disconnect, lobby state, and so on).
-		var latest_state: Dictionary = {}
-		var has_latest_state := false
+		var pending_packet := ""
 		while socket.get_available_packet_count() > 0:
 			var packet = socket.get_packet().get_string_from_utf8()
-			var parsed = JSON.parse_string(packet)
-			if not (parsed is Dictionary): continue
-			if parsed.get("type", "") == "state":
-				var incoming_state = parsed.get("data", {})
-				if incoming_state is Dictionary:
-					latest_state = incoming_state
-					has_latest_state = true
+			# Our relay preserves the top-level type first. Skip superseded
+			# large JSON messages before parsing, keeping control messages ordered.
+			if packet.begins_with('{"type":"state",'):
+				pending_packet=packet
 				continue
-			if has_latest_state:
-				_on_message({"type":"state", "data":latest_state})
-				has_latest_state = false
-			_on_message(parsed)
-		if has_latest_state:
-			_on_message({"type":"state", "data":latest_state})
+			if pending_packet:
+				_receive_state(pending_packet)
+				pending_packet=""
+			var parsed = JSON.parse_string(packet)
+			if parsed is Dictionary: _on_message(parsed)
+		if pending_packet: _receive_state(pending_packet)
 	elif socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 		var timed_out = Time.get_ticks_msec() - connect_started > 8000
 		if was_open or timed_out:
@@ -131,6 +142,10 @@ func poll():
 	if peer_ready and ping_sent_at == -1 and Time.get_ticks_msec()-ping_clock>300:
 		ping_sent_at=Time.get_ticks_msec()
 		_send({"type":"ping","id":ping_sent_at})
+
+func _receive_state(packet: String):
+	var parsed=JSON.parse_string(packet)
+	if parsed is Dictionary: _on_message(parsed)
 
 func _on_message(message: Dictionary):
 	match message.get("type", ""):
@@ -172,6 +187,7 @@ func _on_message(message: Dictionary):
 			var snapshot = message.get("data", {})
 			if snapshot is Dictionary: snapshot_received.emit(snapshot)
 		"selection":
+			compact_peer=int(message.get("format",0))==2
 			lobby_remaining = 30.0
 			selection_received.emit(int(message.get("slot", 0)), int(message.get("fighter", 0)), bool(message.get("ready", false)))
 		"peer_disconnected":
@@ -228,13 +244,14 @@ func send_resume():
 func send_selection(slot: int, fighter_index: int):
 	local_fighter_ready = true
 	lobby_remaining = 30.0
-	_send({"type":"selection","slot":slot,"fighter":fighter_index,"ready":true})
+	_send({"type":"selection","format":2,"slot":slot,"fighter":fighter_index,"ready":true})
 
 func _send(message: Dictionary):
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		socket.send_text(JSON.stringify(message,"",false))
 
 func close_room():
+	compact_peer=false
 	pause_used = false
 	pause_remaining = 0.0
 	lobby_remaining = 30.0
@@ -273,12 +290,35 @@ func _unpack_input(data: Dictionary) -> Dictionary:
 	return result
 
 func pack_bout(bout) -> Dictionary:
+	if compact_peer:
+		return {"v":2,"g":_row(bout,MATCH_FIELDS),"a":_row(bout.pair[0],FIGHTER_FIELDS),"b":_row(bout.pair[1],FIGHTER_FIELDS)}
 	var game_data = _pack_object(bout, ["pair", "roster", "rng"])
 	var fighters: Array = []
 	for fighter in bout.pair: fighters.append(_pack_object(fighter, ["profile"]))
 	return {"game":game_data,"fighters":fighters}
 
+# Positional rows are self-contained, so dropping delayed frames is safe.
+func _row(source,fields):
+	var row=[]
+	row.resize(fields.size())
+	for i in fields.size():
+		row[i]=_encode(source.get(fields[i]))
+	return row
+
+func _read_row(target,fields,row):
+	for i in fields.size():
+		var value=row[i]
+		if value is Array or value is Dictionary: value=_decode(value)
+		if value!=null: target.set(fields[i],value)
+
 func apply_bout(bout, snapshot: Dictionary):
+	if snapshot.get("v",0)==2:
+		if snapshot.g.size()!=MATCH_FIELDS.size() or snapshot.a.size()!=FIGHTER_FIELDS.size() or snapshot.b.size()!=FIGHTER_FIELDS.size(): return
+		_read_row(bout,MATCH_FIELDS,snapshot.g)
+		for i in 2:
+			bout.pair[i].profile=bout.roster[clampi(int(bout.picks[i]),0,bout.roster.size()-1)]
+			_read_row(bout.pair[i],FIGHTER_FIELDS,snapshot.a if i==0 else snapshot.b)
+		return
 	var game_data = snapshot.get("game", {})
 	if game_data is Dictionary: _apply_object(bout, game_data, ["pair", "roster", "rng"])
 	for i in mini(2, snapshot.get("fighters", []).size()):
@@ -308,6 +348,10 @@ func _apply_object(object, data: Dictionary, excluded: Array):
 		if value != null: object.set(key, value)
 
 func _encode(value):
+	if compact_peer:
+		if value is float: return snappedf(value,.0001) if is_finite(value) else null
+		if value is Vector2: return {"$v2":[snappedf(value.x,.0001),snappedf(value.y,.0001)]}
+		if value is Vector3: return {"$v3":[snappedf(value.x,.0001),snappedf(value.y,.0001),snappedf(value.z,.0001)]}
 	if value is Vector2: return {"$v2":[value.x,value.y]}
 	if value is Vector3: return {"$v3":[value.x,value.y,value.z]}
 	if value is Color: return {"$color":[value.r,value.g,value.b,value.a]}

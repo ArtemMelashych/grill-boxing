@@ -21,12 +21,21 @@ var flow_screen := "mode"
 @export var extra_fighters: Array[BoxerProfile] = []
 var level=1
 var ready_to_play=false
+var net_stats=false
+var packet_at=0
+var max_gap=0
+var stats_at=0
+var frame_peak=0
+var frame_at=0
+var stats_text=""
 var settings=ConfigFile.new()
 var vision=ColorRect.new()
 var vision_strength=0.0
 
 func _ready():
 	Input.use_accumulated_input=false
+	if OS.has_feature("web"):
+		net_stats=bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('netstats')"))
 	for data in extra_fighters:
 		if data and data.model: game.roster.append(data)
 	game.choose(1,1)
@@ -125,6 +134,7 @@ func phase_changed():
 func suspend():
 	if not ready_to_play: return
 	pad.clear()
+	if network.in_bout: return
 	if game.phase in ["fight","count","break","ko","down","foul"]: game.pause()
 
 func _notification(what):
@@ -306,6 +316,7 @@ func update_vision(dt):
 
 func _process(dt):
 	network.poll()
+	if net_stats and network.in_bout: sample_stats()
 	if network.in_bout and not network.host and game.phase!="pause": blend_guest(dt)
 	room_input.visible=flow_screen=="connect" and not network.active
 	if game.phase!="pause":
@@ -335,8 +346,7 @@ func online_status_changed(text: String, is_host: bool, is_ready: bool):
 		phase_changed()
 
 func online_start_received():
-	guest_targets.clear()
-	blend_left=0.0
+	reset_playback()
 	flow_screen="bout"
 	player_index=0 if network.host else 1
 	game.begin()
@@ -344,21 +354,83 @@ func online_start_received():
 	room_input.hide()
 
 const POSE_FIELDS = ["pos","slip","head","torso","y","bend","ext","wind","lean","tilt","walk","gait","guard","charge_w","hang_w","kneel","fall_pose","recovery","down","lift","hip_drive","shoulder_drive"]
-var guest_targets = []
-var blend_left = 0.0
+const SCENE_FIELDS=["now","referee_x","referee_z","referee_speed","shake","cheer","wait","remaining","count_t","end_t"]
+var guest_queue=[]
+var guest_targets=[]
+var blend_left=0.0
+var host_time=-1.0
+
+func reset_playback():
+	guest_queue.clear()
+	guest_targets.clear()
+	blend_left=0.0
+	host_time=-1.0
+	packet_at=0
+	frame_at=0
+	max_gap=0
+	frame_peak=0
+
+func sample_stats():
+	var ms=Time.get_ticks_msec()
+	if frame_at: frame_peak=maxi(frame_peak,ms-frame_at)
+	frame_at=ms
+	if ms-stats_at<1000: return
+	stats_at=ms
+	stats_text="%d FPS ? ???? ?? %d ??"%[Engine.get_frames_per_second(),frame_peak]
+	if not network.host and packet_at:
+		stats_text+=" ? ?????? ?? %d ??"%maxi(max_gap,ms-packet_at)
+	max_gap=0
+	frame_peak=0
 
 func capture_pose(fighter):
-	var pose = {}
+	var pose={}
 	for key in POSE_FIELDS: pose[key]=fighter.get(key)
 	pose.dir=fighter.dir
 	pose.feet=fighter.feet.duplicate()
 	pose.fists=fighter.fists.duplicate()
 	return pose
 
+func capture_scene():
+	var scene={}
+	for key in SCENE_FIELDS: scene[key]=game.get(key)
+	return [capture_pose(game.pair[0]),capture_pose(game.pair[1]),scene]
+
+func begin_guest_frame(snapshot):
+	var phase=game.phase
+	var before=capture_scene()
+	network.apply_bout(game,snapshot)
+	var gap=game.now-host_time
+	host_time=game.now
+	if phase!=game.phase:
+		publish_phase()
+		pace()
+		sound.pause_audio(game.phase=="pause")
+		return
+	if gap<=0.0 or gap>.15: return
+	guest_targets=capture_scene()
+	# Hold a small reserve against uneven delivery. Catch up if packets bunch up.
+	blend_left=clampf(gap,.018,.066)
+	for i in 2:
+		for key in before[i]: game.pair[i].set(key,before[i][key])
+	for key in SCENE_FIELDS: game.set(key,before[2][key])
+
 func blend_guest(dt):
-	if blend_left<=0.0: return
-	var weight=minf(1.0,dt/blend_left)
-	blend_left=maxf(0.0,blend_left-dt)
+	# Carry unused frame time into the next interval, including on 90/120 Hz displays.
+	var budget=minf(dt,.05)
+	while budget>.00001:
+		if blend_left<=.00001:
+			if guest_queue.is_empty(): return
+			begin_guest_frame(guest_queue.pop_front())
+			if blend_left<=.00001: return
+		var speed=1.12 if guest_queue.size()>1 else (1.0 if guest_queue.size()==1 else .94)
+		var step=minf(blend_left,budget*speed)
+		apply_guest_pose(step/blend_left)
+		blend_left-=step
+		budget-=step/speed
+
+func apply_guest_pose(weight):
+	for key in SCENE_FIELDS:
+		game.set(key,lerpf(game.get(key),guest_targets[2][key],weight))
 	for i in 2:
 		var fighter=game.pair[i]
 		var target=guest_targets[i]
@@ -372,29 +444,21 @@ func blend_guest(dt):
 
 func online_snapshot_received(snapshot: Dictionary):
 	if network.host or not network.in_bout or network.pause_remaining>0: return
-	var phase=game.phase
-	var previous_time=game.now
-	var before=[capture_pose(game.pair[0]),capture_pose(game.pair[1])]
-	network.apply_bout(game,snapshot)
-	blend_left=0.0
-	if phase!=game.phase:
-		publish_phase()
-		pace()
-		sound.pause_audio(game.phase=="pause")
-	elif game.now>previous_time and game.now-previous_time<.12:
-		guest_targets=[capture_pose(game.pair[0]),capture_pose(game.pair[1])]
-		blend_left=NetPlay.SNAPSHOT_INTERVAL
-		for i in 2:
-			for key in before[i]: game.pair[i].set(key,before[i][key])
-	hud.queue_redraw()
+	var ms=Time.get_ticks_msec()
+	if packet_at: max_gap=maxi(max_gap,ms-packet_at)
+	packet_at=ms
+	if guest_queue.size()>=2: guest_queue.pop_front()
+	guest_queue.append(snapshot)
 
 func online_peer_left():
+	reset_playback()
 	flow_screen="connect"
 	if game.phase in ["fight","count","down","foul"]: game.pause()
 	room_input.visible=true
 	if hud: hud.queue_redraw()
 
 func online_pause_changed(paused: bool, _seconds: float):
+	reset_playback()
 	if paused and game.phase!="pause": game.pause()
 	elif not paused and game.phase=="pause": game.begin()
 	if hud: hud.queue_redraw()

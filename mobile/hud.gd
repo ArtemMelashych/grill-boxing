@@ -416,6 +416,8 @@ func draw_frame():
 			txt("II",x+144,y+34,26,Color("ffffff77"))
 		else:
 			btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
+		if app.net_stats and app.network.in_bout:
+			txt(app.stats_text,x,y+113,16,MILK,true,4)
 		draw_cameo()   # under the pad: the chef peeks out from behind the buttons
 		fade=.5 if game.phase!="count" else 1.0
 		if playing or game.phase=="foul" or (game.phase=="down" and game.downed!=app.player_index): draw_pad()
