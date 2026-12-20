@@ -16,6 +16,14 @@ var concealed=false
 const HEIGHTS=[1.49,1.22,1.39,1.53]
 const RADII=[.449,.47,.55,.49]
 const TOP_RADII=[.449,.475,.455,.51]
+const WINTER_ATLAS=preload("res://ogre_winter_atlas.png")
+const WINTER_HAT_SHADER=preload("res://winter_hat.gdshader")
+var winter_hat_white:ShaderMaterial
+var winter_hat_sway:=Vector2.ZERO
+var winter_hat_velocity:=Vector2.ZERO
+var winter_hat_last_position:=Vector3.ZERO
+var winter_hat_last_hurt:=-1.0
+var winter_hat_tracking_started:=false
 
 # Work in the tilted body frame, including the pose on the canvas.
 func clearance(point:Vector3,radius:float,outside:Vector3) -> Vector3:
@@ -263,6 +271,8 @@ func _init(pack,i,geo):
 				rind.shader=preload("res://zucchini.gdshader")
 				rind.set_shader_parameter("skin",preload("res://zucchini-atlas.jpg"))
 				shell.material_override=rind
+		if k==1:
+			setup_winter_hat(body)
 		shorts.append(pack.find_child("Shorts"+tag,true,false))
 		var parts={}
 		for key in ["Face","nose","mouth","Beard" if k==1 else "Ribbon","e0","e1","brow0","brow1","socket0","socket1","cut0","cut1","bruise0","bruise1"]:
@@ -335,6 +345,27 @@ func make_sock(pack):
 		part.scale=[Vector3(.215,.185,.411),Vector3(.202,.28,.211),Vector3(.224,.088,.226)][i]
 		sock.add_child(part)
 	return sock
+
+func setup_winter_hat(body):
+	for part in body.find_children("*", "MeshInstance3D", false, false):
+		if not part.mesh: continue
+		for surface in part.mesh.get_surface_count():
+			var source=part.mesh.surface_get_material(surface)
+			if not source is BaseMaterial3D or not source.albedo_texture: continue
+			var source_name=source.albedo_texture.resource_path.get_file()
+			var is_red=source_name=="boxing_24.png"
+			var bounds=part.get_aabb()
+			var is_white=source_name=="boxing_2.png" and bounds.size.x>1.0 and bounds.size.y>.6 and bounds.size.z>1.2
+			if not is_red and not is_white: continue
+			var material=ShaderMaterial.new()
+			material.shader=WINTER_HAT_SHADER
+			material.set_shader_parameter("hat_atlas", WINTER_ATLAS)
+			material.set_shader_parameter("white_piece", is_white)
+			if is_white:
+				material.set_shader_parameter("pom_start", bounds.position.y+bounds.size.y*.68)
+				material.set_shader_parameter("pom_end", bounds.position.y+bounds.size.y*.88)
+				winter_hat_white=material
+			part.set_surface_override_material(surface, material)
 
 func loose_shoe(a,j):
 	var elapsed=a.down-a.shoe_release[j] if a.shoe_release[j]>=0 else -1.0
@@ -819,3 +850,23 @@ func draw(a,game,jaw):
 		elif loaded_pad[j]:
 			shells[j].material_override.set_shader_parameter("press",Vector4.ZERO)
 			loaded_pad[j]=false
+	if k==1 and winter_hat_white:
+		update_winter_hat(a,body)
+
+func update_winter_hat(a,body):
+	var dt=1.0/60.0
+	var position=body.global_position
+	if not winter_hat_tracking_started:
+		winter_hat_last_position=position
+		winter_hat_last_hurt=a.hurt
+		winter_hat_tracking_started=true
+		return
+	var local_velocity=body.global_transform.basis.inverse()*((position-winter_hat_last_position)/dt)
+	winter_hat_last_position=position
+	winter_hat_velocity+=Vector2(-local_velocity.x,-local_velocity.z)*(.65*dt)
+	if a.hurt>winter_hat_last_hurt:
+		winter_hat_velocity+=Vector2(randf_range(-.42,.42),randf_range(-.52,.52))*(.7+minf(.5,a.hit))
+		winter_hat_last_hurt=a.hurt
+	winter_hat_velocity+=(-winter_hat_sway*72.0-winter_hat_velocity*10.0)*dt
+	winter_hat_sway=(winter_hat_sway+winter_hat_velocity*dt).limit_length(.3)
+	winter_hat_white.set_shader_parameter("pom_sway",winter_hat_sway)

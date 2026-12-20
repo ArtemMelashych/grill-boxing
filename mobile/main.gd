@@ -52,6 +52,10 @@ func _ready():
 	room_input=LineEdit.new()
 	room_input.placeholder_text="Код комнаты (3–16 символов)"
 	room_input.max_length=16
+	room_input.virtual_keyboard_enabled=true
+	room_input.virtual_keyboard_show_on_focus=true
+	room_input.virtual_keyboard_type=LineEdit.KEYBOARD_TYPE_DEFAULT
+	room_input.focus_mode=Control.FOCUS_ALL
 	room_input.alignment=HORIZONTAL_ALIGNMENT_CENTER
 	room_input.add_theme_font_size_override("font_size",22)
 	var room_style=StyleBoxFlat.new()
@@ -247,10 +251,12 @@ func _input(e):
 			KEY_1,KEY_2,KEY_3:
 				if game.phase in ["intro","end"]: action("level"+str(e.physical_keycode-KEY_1))
 	elif e is InputEventScreenTouch and e.pressed:
+		if focus_room_input(e.position): return
 		pad.touch_active=true
 		if hud.click(e.position): return
 		hud.drag_start(e.position)
 	elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		if focus_room_input(e.position): return
 		if hud.click(e.position): return
 		hud.drag_start(e.position)
 	elif e is InputEventScreenDrag or (e is InputEventMouseMotion and e.device!=InputEvent.DEVICE_ID_EMULATION):
@@ -258,6 +264,12 @@ func _input(e):
 	elif (e is InputEventScreenTouch and not e.pressed) or (e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION):
 		hud.drag_end()
 	if game.phase in ["count","fight","down","foul"]: pad.handle(e,game.phase in ["fight","down"])
+
+func focus_room_input(point: Vector2) -> bool:
+	if not room_input or not room_input.visible or not room_input.get_global_rect().has_point(point): return false
+	room_input.grab_focus()
+	room_input.edit()
+	return true
 
 func _physics_process(_dt):
 	if game.phase=="pause": return
