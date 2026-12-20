@@ -68,6 +68,127 @@ var foul_pending=-1
 var foul_victim=-1
 var foul_t=0.0
 var dq=false
+var referee_x=0.0
+var referee_z=-1.65
+var referee_speed=0.0
+var referee_enabled=false
+var ref_pushing=false   # referee has both hands on the standing fighter, walking him back
+var separated=false     # the standing fighter has been moved off the man who is down
+
+func move_referee():
+	var current=Vector2(referee_x,referee_z)
+	# Before the bell: behind the two fighters, in the middle, facing the camera.
+	if phase=="count":
+		var spot=Vector2((pair[0].pos.x+pair[1].pos.x)*.5,-1.65)
+		var step=current.move_toward(spot,DT*2.0)
+		referee_speed=current.distance_to(step)/DT
+		referee_x=step.x
+		referee_z=step.y
+		return
+	# A man down: hurry over and kneel beside him to count.
+	var fallen=null
+	if phase=="down" and downed>=0: fallen=pair[downed]
+	elif phase=="ko":
+		for p in pair:
+			if p.hp<=0: fallen=p
+	if fallen:
+		var standing=pair[1-fallen.id]
+		var spot=referee_spot(fallen)
+		var pushing=phase=="down" and not separated and not (not referee_enabled)
+		if pushing:
+			# Step in chest to chest with the standing man, between him and the one who is down.
+			var toward=(standing.pos-fallen.pos).normalized() if standing.pos!=fallen.pos else -fallen.dir
+			spot=standing.pos-toward*(standing.profile.body_radius+.68)
+		# Hands on him once he is close enough to reach.
+		ref_pushing=pushing and current.distance_to(standing.pos)<standing.profile.body_radius+1.0
+		# Walk round the man who is down, not into him: head for a point beside him first.
+		var target=spot
+		var round_r=fallen.profile.body_radius+.95
+		var near_line=Geometry2D.get_closest_point_to_segment(fallen.pos,current,spot)
+		if near_line.distance_to(fallen.pos)<round_r and current.distance_to(spot)>.3:
+			var perp=(spot-current).orthogonal().normalized()
+			# Round the side where the other fighter is not.
+			if perp.dot(standing.pos-fallen.pos)>0: perp=-perp
+			target=fallen.pos+perp*(round_r+.3)
+		var step=current.move_toward(target,DT*3.4)
+		# Never through the man on the canvas: keep off his whole body, not just his centre.
+		var lying_to=fallen.pos+(fallen.fall_dir.normalized()*1.5 if fallen_lying(fallen) and fallen.fall_dir.length()>.01 else Vector2.ZERO)
+		var closest=Geometry2D.get_closest_point_to_segment(step,fallen.pos,lying_to)
+		var off=step-closest
+		var clear=fallen.profile.body_radius+(.4 if pushing else .62)
+		if off.length()<clear: step=closest+(off.normalized() if off.length()>.001 else Vector2.UP)*clear
+		var keep=standing.profile.body_radius+(.7 if pushing else 1.25)
+		var away=step-standing.pos
+		if away.length()<keep: step=standing.pos+(away.normalized() if away.length()>.001 else Vector2.UP)*keep
+		step=step.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+		referee_speed=current.distance_to(step)/DT
+		referee_x=step.x
+		referee_z=step.y
+		return
+	var middle=(pair[0].pos+pair[1].pos)*.5
+	var goal=current
+	var best=INF
+	for i in 20:
+		var angle=TAU*i/20.0
+		var candidate=(middle+Vector2(cos(angle),sin(angle))*1.85).clamp(Vector2(-3.5,-1.7),Vector2(3.5,1.3))
+		var safe=true
+		for fighter in pair:
+			if candidate.distance_to(fighter.pos)<fighter.profile.body_radius+1.12: safe=false
+		var score=candidate.distance_to(current)+maxf(0,candidate.y-middle.y)*1.5
+		if safe and score<best:
+			best=score
+			goal=candidate
+	var next=current.move_toward(goal,DT*2.35)
+	for fighter in pair:
+		var away=next-fighter.pos
+		var radius=fighter.profile.body_radius+1.12
+		if away.length()<radius:
+			next=fighter.pos+(away.normalized() if away.length()>.001 else Vector2.UP)*radius
+	next=next.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+	referee_speed=current.distance_to(next)/DT
+	referee_x=next.x
+	referee_z=next.y
+
+# Where he counts: at the feet of a man lying on the canvas, in front of one down on a knee.
+# If that spot is off the canvas or too close to the other fighter, he swings round a little.
+const REF_COUNT_GAP=1.85
+func fallen_lying(fallen): return fallen.knockdown_fall or fallen.hp<=0 or fallen.face_down
+func referee_spot(fallen):
+	var other=pair[1-fallen.id]
+	var along=fallen.fall_dir.normalized() if fallen.fall_dir.length()>.01 else -fallen.dir
+	var base=-along if fallen_lying(fallen) else fallen.dir
+	var room=Vector2(3.65,1.45)
+	for turn in [0.0,.45,-.45,.9,-.9,1.4,-1.4]:
+		var spot=fallen.pos+base.rotated(turn)*(REF_COUNT_GAP if fallen_lying(fallen) else 2.2)
+		if absf(spot.x)>3.65 or spot.y<-1.72 or spot.y>1.45: continue
+		if spot.distance_to(other.pos)<other.profile.body_radius+1.25: continue
+		return spot
+	return (fallen.pos+base*(REF_COUNT_GAP if fallen_lying(fallen) else 2.2)).clamp(Vector2(-3.65,-1.72),room)
+
+# Reserve space for both fighters along the referee's lane by the back ropes.
+func referee_clearance(clearance):
+	var candidates=[clampf(referee_x,-3.65,3.65),-3.65,3.65]
+	var blocked=[]
+	for fighter in pair:
+		var radius=clearance+fighter.profile.body_radius
+		var dz=absf(fighter.pos.y+1.65)
+		if dz>=radius: continue
+		var half=sqrt(radius*radius-dz*dz)
+		var span=Vector2(fighter.pos.x-half,fighter.pos.x+half)
+		blocked.append(span)
+		candidates.append(span.x)
+		candidates.append(span.y)
+	var best=referee_x
+	var distance=INF
+	for x in candidates:
+		if absf(x)>3.65: continue
+		var valid=true
+		for span in blocked:
+			if x>span.x+.0001 and x<span.y-.0001: valid=false
+		if valid and absf(x-referee_x)<distance:
+			best=x
+			distance=absf(x-referee_x)
+	return best
 
 func reset(recover=false):
 	foul_pending=-1
@@ -85,6 +206,8 @@ func reset(recover=false):
 			for f in 2: a.feet[f].x=a.pos.x+(2*f-1)*a.dir.x*.33
 		pair.append(a)
 	remaining=60.0
+	referee_x=0.0
+	referee_z=-1.65
 	freeze=0.0
 	shake=0.0
 	shake_time=0.0
@@ -130,11 +253,12 @@ func finish(i,ko):
 		if a.hp>0: a.cancel_hands()
 		a.stagger=0.0
 		a.deny=0.0
-		a.groin=0.0
+		if not (dq and a.id==i):
+			a.groin=0.0
+			a.foul_hard=false
+			if a.hp>0: a.kneel=0.0
 		a.bounce=0.0
 		a.glove_up=0.0
-		a.foul_hard=false
-		if a.hp>0: a.kneel=0.0   # a disqualification can come while the victim is still down on a knee
 	if i>=0: lap_from=pair[i].pos
 	status=""
 	pop=""
@@ -250,6 +374,16 @@ func celebrate():
 		a.attack=-1
 		a.guard=move_toward(a.guard,0,DT*4)
 		a.vel=Vector2.ZERO
+		if dq and a.id==winner:
+			# Recover where the referee stopped the bout.
+			var recovery=Boxer.curve((t-.45)/1.85)
+			a.groin=(1.15 if a.foul_hard else 1.0)*(1-recovery)
+			a.kneel=(1-recovery) if a.foul_hard else 0.0
+			a.gait=0.0
+			a.glove_up=Boxer.curve((t-2.5)/.65)*.75
+			a.footwork(notify)
+			a.pose(now,other.profile.head_height)
+			continue
 		if winner<0:
 			a.pose(now,other.profile.head_height)
 			continue
@@ -375,6 +509,8 @@ func mash(i):
 
 func start_down(b):
 	phase="down"
+	separated=false
+	ref_pushing=false
 	downed=b.id
 	count_t=0.0
 	counted=0
@@ -423,14 +559,31 @@ func knocked(dt,inputs):
 		b.pose(now,a.profile.head_height)
 	# The other fighter backs off to a neutral spot while the count runs.
 	var away=(a.pos-b.pos).normalized() if a.pos!=b.pos else a.dir*-1
-	var spot=(b.pos+away*3.2).clamp(-Boxer.LIMIT*.9,Boxer.LIMIT*.9)
-	var go=(spot-a.pos)
+	# The referee walks him back with both hands until there is room to count; he holds there.
+	var spot=(b.pos+away*3.3).clamp(-Boxer.LIMIT*.95,Boxer.LIMIT*.95)
+	if not fallen_lying(b):
+		# Down on one knee: the referee counts in front of him, so the other man goes off to the side.
+		var best=-INF
+		for turn in [1.25,-1.25]:
+			var side_spot=b.pos+b.dir.rotated(turn)*3.0
+			var room=-absf(side_spot.x)/Boxer.LIMIT.x-absf(side_spot.y)/Boxer.LIMIT.y
+			if room>best:
+				best=room
+				spot=side_spot.clamp(-Boxer.LIMIT*.95,Boxer.LIMIT*.95)
+	if not separated and a.pos.distance_to(spot)<.15: separated=true
 	var command=inputs[a.id]
-	var auto_move=go.normalized()*minf(1,go.length()*2)*.7
-	var move=command.move if a.id==0 and command.move.length()>.05 else auto_move
-	var hand=command.hand if a.id==0 else -1
+	var move=Vector2.ZERO
+	if separated and a.id==0 and command.move.length()>.05: move=command.move
+	var hand=command.hand if a.id==0 and separated else -1
 	var blocking=command.block if a.id==0 else false
 	a.advance(b,{move=move,hand=hand,block=blocking},now,notify)
+	if (ref_pushing or not referee_enabled) and not separated:
+		# Walked back step by step: the legs step with it, facing the man he dropped.
+		var shoved=a.pos.move_toward(spot,dt*1.3)
+		a.vel=(shoved-a.pos)/dt
+		a.pos=shoved
+		a.gait=lerpf(a.gait,Boxer.sat(a.vel.length()/2.45)+.35,dt*12)
+		a.walk+=dt*(2+a.vel.length()*4.3)
 	# Reserve the space between heels and head until the count ends.
 	var extent=b.fall_pose if b.knockdown_fall and not b.rope_down else 0.0
 	var nearest=b.pos
@@ -574,6 +727,20 @@ func constrain():
 					p.vel[i]*=-.29
 					dirty=true
 		if not dirty: break
+	if referee_enabled:
+		constrain_referee()
+
+func constrain_referee():
+	var centre=Vector2(referee_x,referee_z)
+	for fighter in pair:
+		var offset=fighter.pos-centre
+		var radius=fighter.profile.body_radius+1.12
+		if offset.length()>=radius: continue
+		var normal=offset.normalized() if offset.length()>.001 else Vector2.DOWN
+		fighter.pos=centre+normal*radius
+		var inward=fighter.vel.dot(normal)
+		if inward<0: fighter.vel-=normal*inward
+		fighter.pos=fighter.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 
 func start_clinch(a,b,axis):
 	# Better stamina and strength decide who gets the brief two-handed shove.
@@ -611,6 +778,8 @@ func simulate(inputs):
 
 func tick(inputs):
 	if phase=="pause": return
+	if phase!="intro" and referee_enabled:
+		move_referee()
 	tick_id+=1
 	now+=DT
 	if shake_time>0.0:

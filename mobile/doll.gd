@@ -755,13 +755,19 @@ func draw(a,game,jaw):
 		var elbow=shoulder.lerp(wrist,.49)+pole*sqrt(maxf(.003,.506*.506-shoulder.distance_squared_to(wrist)*.25))*(1-fall)
 		if back: elbow=elbow.lerp(shoulder.lerp(wrist,.43),brace_hands*.72)
 		if j==1 and a.hook_level>0 and not suspended:
-			# Keep the rear forearm horizontal through contact, then release the elbow.
+			# Choose a high elbow on the joint's solution circle, preserving both arm lengths.
 			var level=a.hook_level*(1-maxf(kn,fall))
 			var trailing=Vector2(elbow.x-glove.x,elbow.z-glove.z)
 			if trailing.length_squared()<.001: trailing=side-d
 			var offset=trailing.normalized()*clampf(trailing.length(),.46,.74)
 			var raised=B.joint_limit(glove+B.xyz(offset,0),.19)
-			elbow=elbow.lerp(raised,level)
+			var centre=shoulder.lerp(wrist,.49)
+			var radius=sqrt(maxf(.003,.506*.506-shoulder.distance_squared_to(wrist)*.25))*(1-fall)
+			var high_pole=(raised-centre).slide(axis)
+			if high_pole.length_squared()>.0001:
+				var bent_pole=pole.lerp(high_pole.normalized(),level)
+				if bent_pole.length_squared()>.0001:
+					elbow=centre+bent_pole.normalized()*radius
 		if back:
 			elbow=elbow.lerp(B.xyz(base+fd*(.39 if j else .71)-leg_side*s*.75,.195),B.curve((u-.46)/.54))
 			elbow=B.joint_limit(elbow,.18)
@@ -785,6 +791,15 @@ func draw(a,game,jaw):
 		if j==1:
 			# The mesh already mirrors local X, including the thumb.
 			wrist_basis=Basis(-wrist_basis.x.bounce(lateral),wrist_basis.y.bounce(lateral),aim)
+			var loaded_arm=maxf(a.windup,a.hook_level) if a.charged_attack or a.charging_right or a.queued_charge else 0.0
+			if loaded_arm>0 and not back:
+				# Use the forearm and body up axis to avoid the 180-degree wrist flip.
+				var palm_up=Vector3.UP.slide(aim)
+				if palm_up.length_squared()>.01:
+					palm_up=palm_up.normalized()
+					var palm_side=palm_up.cross(aim).normalized()
+					var stable=Basis(palm_side,aim.cross(palm_side).normalized(),aim)
+					wrist_basis=wrist_basis.orthonormalized().slerp(stable,loaded_arm)
 		gloves[j].basis=wrist_basis
 		gloves[j].scale=Vector3.ONE*1.09
 		var elapsed=now-a.pad_time[j]

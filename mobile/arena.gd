@@ -2,6 +2,8 @@ extends Node3D
 const Doll=preload("res://doll.gd")
 const B=preload("res://boxer.gd")
 var stage
+var referee
+var referee_motion
 var camera=Camera3D.new()
 var key=DirectionalLight3D.new()
 var rim=DirectionalLight3D.new()
@@ -13,6 +15,7 @@ var outside
 var last_fans=-1.0
 var ropes=[]
 var low=false
+var referee_enabled=true
 var tv=0.0   # 0..1 pre-fight push-in
 var focus=Vector3(0,1.95,0)
 var pitch=.27
@@ -63,6 +66,12 @@ func _ready():
 	add_child(rim)
 	stage=preload("res://boxing.glb").instantiate()
 	add_child(stage)
+	referee=preload("res://referee.glb").instantiate()
+	referee.name="TowelReferee"
+	referee.position=Vector3(0,.081,-1.65)
+	add_child(referee)
+	referee_motion=preload("res://referee_motion.gd").new(referee)
+	referee.visible=referee_enabled
 	add_child(light_pool())
 	var geo=CylinderMesh.new()
 	geo.radial_segments=12
@@ -226,6 +235,10 @@ func warm_up():
 	if warm_left==0: warmed.clear()
 
 func update(game,dt,sound):
+	referee.position.x=game.referee_x
+	referee.position.z=game.referee_z
+	if referee_enabled:
+		referee_motion.update(game,sound)
 	var a=game.pair[0]
 	var b=game.pair[1]
 	var now=game.now
@@ -310,6 +323,7 @@ func update(game,dt,sound):
 		var weight=0.0
 		var hanging=null
 		for p in game.pair:
+			var hand_id=r.axis*2+(1 if r.s>0 else 0)
 			var margin=B.LIMIT[r.axis]-r.s*p.pos[r.axis]
 			if p.over and (margin<-.46 or p.lift>1.3): continue
 			var force=B.sat(1-margin/.21)*(.105+.11*B.sat(p.hit*6))
@@ -319,9 +333,14 @@ func update(game,dt,sound):
 				weight=.18*p.rope_load*p.relative_mass()
 				force=maxf(force,.23*p.rope_load*p.relative_mass())
 			if p.hang_w>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.24*p.hang_w)
+			if p.rope_push[hand_id]>0.0:
+				var hand_force=p.rope_push[hand_id]
+				force=maxf(force,.36*hand_force)
+				weight=maxf(weight,.20*hand_force)
+				r.at=p.rope_at[hand_id]
 			if force>load_force:
 				load_force=force
-				r.at=p.pos.y if r.axis==0 else -p.pos.x
+				r.at=p.rope_at[hand_id] if p.rope_push[hand_id]>0.0 else (p.pos.y if r.axis==0 else -p.pos.x)
 		var elapsed=minf(dt,.1)
 		while elapsed>0:
 			var step=minf(elapsed,B.DT)

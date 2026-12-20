@@ -461,12 +461,12 @@ func draw_frame():
 			start_w=row-152.0
 			start_x=x+row*.5-start_w*.5
 		btn("start","НАЧАТЬ БОЙ" if game.phase=="intro" else "РЕВАНШ",start_x,cy+61 if game.phase=="intro" else cy+115*vertical_scale,start_w if game.phase=="intro" else minf(380,w-32),76 if game.phase=="intro" else 78*vertical_scale,GOLD,INK,36 if game.phase=="intro" else roundi(29*vertical_scale))
-	var labels=["ЗВУК ВКЛ" if app.sound.on else "ЗВУК ВЫКЛ","КОММЕНТ. ВКЛ" if app.sound.commentary else "КОММЕНТ. ВЫКЛ","ЭКОНОМИЯ" if app.arena.low else "ГРАФИКА HDR","ПОЛНЫЙ ЭКРАН"]
-	var actions=["sound","comment","quality","full"]
-	var count=3
+	var labels=["ЗВУК ВКЛ" if app.sound.on else "ЗВУК ВЫКЛ","КОММЕНТ. ВКЛ" if app.sound.commentary else "КОММЕНТ. ВЫКЛ","РЕФЕРИ ВКЛ" if app.arena.referee_enabled else "РЕФЕРИ ВЫКЛ","ЭКОНОМИЯ" if app.arena.low else "ГРАФИКА HDR","ПОЛНЫЙ ЭКРАН"]
+	var actions=["sound","comment","referee","quality","full"]
+	var count=4
 	var group_w=minf(590,area.size.x-24)
 	var gap=10.0
 	var tile_w=(group_w-gap*(count-1))/count
 	for j in count:
-		var selected=(j==0 and app.sound.on) or (j==1 and app.sound.commentary) or (j==2 and not app.arena.low)
+		var selected=(j==0 and app.sound.on) or (j==1 and app.sound.commentary) or (j==2 and app.arena.referee_enabled) or (j==3 and not app.arena.low)
 		btn(actions[j],labels[j],x+(j-(count-1)*.5)*(tile_w+gap),bottom-30,tile_w,55,Color("11182db8"),MILK,clampi(roundi(tile_w*.092),15,18),selected)

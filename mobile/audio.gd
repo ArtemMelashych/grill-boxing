@@ -1,4 +1,5 @@
 extends Node
+const REFEREE_SUPER=preload("res://commentary/referee-super.wav")
 var lines=JSON.parse_string(FileAccess.get_file_as_string("res://lines.json"))
 var on=true
 var commentary=true
@@ -38,14 +39,22 @@ func _ready():
 	announcer=channel()
 	voice=channel()
 	for i in 10: pool.append(channel())
-	for key in ["swing","hit","power","land","beep","clear","step","gong","rope","block","cameo"]:
+	for key in ["swing","hit","power","land","beep","clear","step","gong","rope","block","cameo","whistle"]:
 		effects[key]=load("res://fx/"+key+".wav")
 	for m in 3:
 		for k in 3:
 			var key="grunt%d%d"%[m,k]
 			effects[key]=load("res://fx/"+key+".wav")
-	for key in lines:
-		for i in lines[key].size(): pending.append("%s-%s"%[key,i])
+	for key in lines.keys():
+		var recorded=true
+		for i in lines[key].size():
+			if not ResourceLoader.exists("res://commentary/%s-%s.wav"%[key,i]):
+				recorded=false
+				break
+		if recorded:
+			for i in lines[key].size(): pending.append("%s-%s"%[key,i])
+		else:
+			lines.erase(key)
 
 func mute():
 	on=not on
@@ -106,6 +115,15 @@ func say(key,priority=false):
 	if priority: announcer.stop()
 	waiting=key
 	delay=.29 if priority else .14
+
+func referee_super():
+	if not on or not commentary: return
+	waiting=""
+	announcer.stop()
+	announcer.stream=REFEREE_SUPER
+	announcer.pitch_scale=1.0
+	announcer.play()
+	quiet=REFEREE_SUPER.get_length()+.55
 
 func event(kind,b,strong):
 	if not on: return

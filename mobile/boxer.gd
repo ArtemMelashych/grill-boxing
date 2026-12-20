@@ -26,6 +26,8 @@ var shoe_origin=[null,null]
 var heel_impact_delay=.11
 var landing_energy=0.0
 var rope_deflection=Vector2.ZERO
+var rope_push=[0.0,0.0,0.0,0.0]
+var rope_at=[0.0,0.0,0.0,0.0]
 
 func relative_mass():
 	return [1.0,.88,1.08,1.19][clampi(profile.model_index,0,3)]
@@ -92,7 +94,7 @@ const STAGGER_ROPE=1.5
 var touch_w=0.0      # reaching out to touch gloves before the bell
 var touch_front=.5
 var touch_back=0.0   # gloves drawn back before the touch
-var sig_streak=0       # own signature combos landed back to back (easter egg on the second)
+var sig_streak=0       # own signature combos landed back to back (the second one staggers him)
 var sig_last=-100.0
 const SHOVE=.32
 var evade_kind=0   # 0 slip to the side (jab), 1 bob under (hook), 2 sway back (uppercut)
@@ -202,6 +204,11 @@ var rope_n := Vector2.ZERO
 var floored := false
 var kneel := 0.0
 var knockdowns := 0
+# Punishment to the head that adds up: a long run of clean shots, or two super punches
+# within 12 s, puts him down even with health left.
+var head_rock=0.0
+var super_times=[]
+const ROCK_DOWN=6.0
 var chain := []
 var combo_name := ""
 var combo_bonus := 1.0
@@ -222,6 +229,7 @@ const AUTO_RELEASE=2.0
 var charge_broken := false   # knocked out of the wind-up: the release that follows does nothing
 var swing_through := 0.0   # a missed super hook carrying on past the target
 var impact := 0.0
+var super_hit_time := -100.0
 var last_contact := Vector3.ZERO
 var pad_time=[-1.0,-1.0]
 var pad_depth=[0.0,0.0]
@@ -301,6 +309,7 @@ func stagger_step():
 		feet[j]=step_from[j]+xyz(retreat*curve(p),-step_from[j].y*curve(p)+arc*(.105 if first else .067)*sat(retreat.length()/.32))
 
 func advance(b,input,now,emit):
+	head_rock=maxf(0.0,head_rock-DT*.45)
 	# Worn out from 10 HP down: clearly sluggish and swaying at 10, strong at 5, all of it from 3.
 	var steady=rock_left<=0 and lost<=0 and hang<=0 and clinch_t<0
 	var worn=pow(sat((11.0-hp)/8.0),.8) if hp>0 and steady else 0.0
@@ -724,6 +733,7 @@ func pose(now,target_height):
 		else: flex-=.04*evade
 	if attack>=0 and low_attack: flex-=(.24 if foul_aim else .1)*ext   # dips at the knees into the body shot
 	if attack>=0 and foul_aim: bend+=.12*ext
+	if attack==1 and low_attack: bend-=.07*wind   # sits back a touch as he cocks the body hook
 	if groin>0:
 		bend+=.4*groin   # doubled over
 		flex-=.27*groin
@@ -768,8 +778,8 @@ func pose(now,target_height):
 			# The glove trails the shoulder, then cuts across the target at full speed.
 			var travel=pow(progress,1.35)
 			var arc_out=4*progress*(1-progress)
-			front=lerpf(front,lerpf(-.78,arc,travel)+.17*arc_out-.25*swing_through,follow)
-			side=lerpf(side,lerpf(.69,.055,travel)+.31*arc_out-.6*swing_through,follow)
+			front=lerpf(front,lerpf(-.56,arc,travel)+.17*arc_out-.25*swing_through,follow)
+			side=lerpf(side,lerpf(.61,.055,travel)+.26*arc_out-.6*swing_through,follow)
 			height=lerpf(height,lerpf(1.56,target_height+.045,progress)+.115*arc_out,follow)
 		elif punching:
 			var target=target_height+.045
@@ -780,9 +790,17 @@ func pose(now,target_height):
 					height=lerpf(1.661*profile.stature+profile.head_height-1.97,target,ext)
 				1:
 					var sweep=sin(PI*ext)*(1-curve((u-(contact if contact>=0 else land))/.135))
-					front=lerpf(front,arc,ext)+.235*sweep
-					side=lerpf(side+.18*wind,.055,ext)+.46*sweep
-					height=lerpf(height+.35*wind,target,ext)+.145*sweep
+					if low_attack:
+						# Body hook: the elbow drops and the glove is drawn back to the hip, then it whips
+						# round and up into him. On the way back the arm's weight lets it sag a little.
+						var after=sat((u-land)/(END[1]-land)) if u>land else 0.0
+						front=lerpf(front-.4*wind,arc,ext)+.2*sweep
+						side=lerpf(side+.3*wind,.07,ext)+.5*sweep
+						height=lerpf(height-.45*wind,target,ext)-.1*sweep-.13*sin(PI*after)
+					else:
+						front=lerpf(front,arc,ext)+.235*sweep
+						side=lerpf(side+.18*wind,.055,ext)+.46*sweep
+						height=lerpf(height+.35*wind,target,ext)+.145*sweep
 				2:
 					front=lerpf(front,arc,ext*(1.32-.32*ext))
 					side=lerpf(side,.043,ext)
@@ -815,8 +833,8 @@ func pose(now,target_height):
 			side=lerpf(side,-.21,windup)
 			height=lerpf(height,1.79,windup)
 		if i==1 and windup>0 and not loaded:
-			front=lerpf(front,-.78,windup)
-			side=lerpf(side,.69,windup)
+			front=lerpf(front,-.56,windup)
+			side=lerpf(side,.61,windup)
 			height=lerpf(height,1.56+.014*sin(now*23)*float(charge_time>=1),windup)
 		fists[i]=xyz(pos+dir*front-dir.orthogonal()*side+shift*.9,height-.75*sink)
 	if windup>0 or loaded:
@@ -878,6 +896,28 @@ func pose(now,target_height):
 	if hang_w>0:
 		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
+	clamp_gloves_to_ropes()
+
+func clamp_gloves_to_ropes():
+	rope_push=[0.0,0.0,0.0,0.0]
+	rope_at=[0.0,0.0,0.0,0.0]
+	if hp<=0 or over or rope_down or hang_w>.65: return
+	for i in 2:
+		var glove:Vector3=fists[i]
+		for axis in 2:
+			var margin=ROPE[axis]-profile.glove_radius-.035
+			var side=signf(glove[axis])
+			var contact=absf(glove[axis])>=ROPE[axis]-profile.glove_radius-.045
+			if not contact: continue
+			var rope_id=clampi(roundi((glove.y-.36)/.473),0,3)
+			var rope_height=.36+rope_id*.473
+			if absf(glove.y-rope_height)>.23: continue
+			var id=axis*2+(1 if side>0 else 0)
+			var activity=ext if attack>=0 else .18
+			rope_push[id]=maxf(rope_push[id],.28+.72*activity)
+			rope_at[id]=glove.z if axis==0 else -glove.x
+			glove[axis]=clampf(glove[axis],-margin,margin)
+		fists[i]=glove
 
 # Where a glove rests on the rope while hanging: either side of him along the rope line.
 func rope_grip(s):
@@ -1000,13 +1040,14 @@ func resolve(b,c,now,emit):
 		var special=combo>=3 and chain.slice(-3)==profile.signature().hands and not charged
 		if special:
 			combo_name=profile.signature().title.to_upper()
-			# Twice in a row (within 8 s, untouched in between): the chef peeks in.
+			# Every landed signature combo: the chef peeks in. Twice in a row (within 8 s, untouched
+			# in between): the victim also goes down on a knee or hangs on the ropes.
 			sig_streak=sig_streak+1 if now-sig_last<8.0 else 1
 			sig_last=now
+			emit.call("cameo",self,true)
 			if sig_streak>=2:
 				sig_streak=0
 				staggers=true
-				emit.call("cameo",self,true)
 		combo_bonus=(1+.06*mini(combo-1,5))*(1.25 if special else (1.1 if combo_name else 1.0))
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
 		# No two punches land the same: a glancing one takes less, a flush one more.
@@ -1035,6 +1076,15 @@ func resolve(b,c,now,emit):
 			if b.knockdowns>=2: b.launch(dir,power,h)
 			else: b.knock_down(dir,h,impulse,c.zone=="head")
 		b.hit=.17
+		if charged: b.super_hit_time=now
+		if c.zone=="head" and b.hp>0 and not b.floored and not direct_ko:
+			b.head_rock+=2.6 if charged else (1.0 if hard else .55)
+			if charged: b.super_times.append(now)
+			b.super_times=b.super_times.filter(func(x): return now-x<12.0)
+			if b.knockdowns<2 and (b.head_rock>=ROCK_DOWN or b.super_times.size()>=2):
+				b.head_rock=0.0
+				b.super_times=[]
+				b.knock_down(dir,maxi(h,1),impulse,true)
 		b.received+=1
 		b.damage[int(hard)]+=1.32 if hard else 1.0
 		b.stun=.233 if hard else .142

@@ -13,7 +13,7 @@ extends SceneTree
 const BUDGET_FIGHT_MS=5.6
 const BUDGET_MENU_MS=4.6
 # The shawarma (body, filling, flying bits) adds about 20 calls over the other fighters.
-const BUDGET_DRAWS=280
+const BUDGET_DRAWS=300   # 280 before the referee; he adds ~40 (27 parts, only his roll casts a shadow)
 const BUDGET_WORST_FRAME_MS=24.0
 
 var app

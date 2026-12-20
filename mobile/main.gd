@@ -24,6 +24,7 @@ func _ready():
 	for data in extra_fighters:
 		if data and data.model: game.roster.append(data)
 	game.choose(1,1)
+	game.referee_enabled=arena.referee_enabled
 	sound.game=game
 	add_child(arena)
 	add_child(sound)
@@ -37,6 +38,7 @@ func _ready():
 	hud.setup(self)
 	game.changed.connect(phase_changed)
 	game.event.connect(sound.event)
+	game.event.connect(arena.referee_motion.on_event.bind(sound))
 	game.event.connect(arena.fx)
 	settings.load("user://boxing.cfg")
 	level=clampi(settings.get_value("game","level",1),0,2)
@@ -52,6 +54,8 @@ func _ready():
 	publish_phase()
 	resized()
 	pace()
+	if "--preview-bout" in OS.get_cmdline_user_args():
+		game.begin()
 
 # Menus and pause need no 60 fps: halving the frame rate there saves the most battery.
 func pace():
@@ -118,6 +122,10 @@ func action(key):
 			phase_changed()
 		"sound": sound.mute()
 		"comment": sound.toggle_commentary()
+		"referee":
+			arena.referee_enabled=not arena.referee_enabled
+			game.referee_enabled=arena.referee_enabled
+			arena.referee.visible=arena.referee_enabled
 		"quality": arena.quality(not arena.low)
 		"full":
 			var mode=DisplayServer.window_get_mode()

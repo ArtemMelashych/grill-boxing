@@ -389,6 +389,9 @@ func arrows_and_foul_tests():
 	check(fouls==2 and bent>.9,"low blows double him over")
 	check(resumed,"bout goes on after a low blow")
 	check(g.phase=="end" and g.dq and g.winner==1,"second low blow disqualifies")
+	var stopped=g.pair[1].pos
+	for i in 420: g.tick([frame(),frame()])
+	check(g.pair[1].pos==stopped and g.pair[1].kneel==0 and g.pair[1].groin==0,"DQ victim recovers in place")
 
 func ending_tests():
 	# Decision, DQ (victim still on his knee) and draw: the winner celebrates, the loser kneels, the card fades in.
