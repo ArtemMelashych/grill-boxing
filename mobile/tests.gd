@@ -252,11 +252,52 @@ func last_hp_tests():
 	for i in 100: g.tick([frame(),frame()])
 	for i in 28: g.tick([frame(Vector2.ZERO,-1,true),frame()])
 	check(a.guard>.9,"can defend at one HP")
-	a.hp=2
+	# Worn out grows from 10 HP down: strong at 5, gone above 10.
+	a.hp=5
+	for i in 60: g.tick([frame(),frame()])
+	check(a.exhaustion>.6 and a.exhaustion<.95,"strong sway at five HP")
+	a.hp=20
 	for i in 60: g.tick([frame(),frame()])
 	check(a.exhaustion==0,"balance restored")
 
+func combo_and_evade_tests():
+	# A punch thrown inside a combination travels faster than a fresh one.
+	var g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	var a=g.pair[0]
+	a.combo=2
+	a.last_hit=g.now
+	g.pair[0].pos=Vector2(-3,0)
+	g.pair[1].pos=Vector2(3,0)
+	g.tick([frame(Vector2.ZERO,0),frame()])
+	for i in 10: g.tick([frame(),frame()])
+	var fast=a.t
+	var h=Bout.new()
+	h.begin()
+	h.phase="fight"
+	h.pair[0].pos=Vector2(-3,0)
+	h.pair[1].pos=Vector2(3,0)
+	h.tick([frame(Vector2.ZERO,0),frame()])
+	for i in 10: h.tick([frame(),frame()])
+	check(fast>h.pair[0].t*1.2,"combo punches are faster")
+	# Behind the guard he slips an incoming jab and bobs under a hook.
+	for hand in [0,1]:
+		var e=Bout.new()
+		e.begin()
+		e.phase="fight"
+		e.pair[0].pos=Vector2(-.8,0)
+		e.pair[1].pos=Vector2(.8,0)
+		for i in 20: e.tick([frame(),frame(Vector2.ZERO,-1,true)])
+		e.tick([frame(Vector2.ZERO,hand),frame(Vector2.ZERO,-1,true)])
+		var most=0.0
+		for i in 40:
+			e.tick([frame(),frame(Vector2.ZERO,-1,true)])
+			most=maxf(most,e.pair[1].evade)
+		check(most>.6 and e.pair[1].evade_kind==hand,"guard reacts to the punch")
+
 func _initialize():
+	combo_and_evade_tests()
 	last_hp_tests()
 	recovery_tests()
 	more_tests()

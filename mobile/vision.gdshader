@@ -9,7 +9,7 @@ uniform float pulse;
 void fragment() {
 	vec2 p = SCREEN_UV * 2.0 - 1.0;
 	float edge = dot(p, p);
-	float amount = intensity * (1.0 + 0.065 * pulse * intensity);
+	float amount = intensity * (1.0 + 0.1 * pulse * sqrt(intensity));
 	vec2 uv = SCREEN_UV + drift * amount * (1.0 + 0.3 * edge);
 	vec2 radius = vec2(SCREEN_PIXEL_SIZE.x / SCREEN_PIXEL_SIZE.y, 1.0)
 		* (0.0037 + 0.0026 * edge) * amount;

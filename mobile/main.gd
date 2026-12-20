@@ -18,7 +18,6 @@ var ready_to_play=false
 var settings=ConfigFile.new()
 var vision=ColorRect.new()
 var vision_strength=0.0
-const VISION_LEVELS=[0.0,1.0,.56,.23]
 
 func _ready():
 	Input.use_accumulated_input=false
@@ -177,8 +176,9 @@ func _physics_process(_dt):
 	if counting and game.phase=="fight": publish_phase()
 
 func update_vision(dt):
-	var hp=ceili(game.pair[0].hp)
-	var target=VISION_LEVELS[hp] if game.phase=="fight" and hp>0 and hp<=3 else 0.0
+	# Vision blurs and pulses from 10 HP down: clearly there at 10, strong at 5, full from 3.
+	var hp=game.pair[0].hp
+	var target=pow(clampf((11.0-hp)/8.0,0,1),.7) if game.phase=="fight" and hp>0 else 0.0
 	if target==0 and vision_strength==0: return
 	vision_strength=move_toward(vision_strength,target,dt*(3.6 if target>vision_strength else 1.65))
 	vision.visible=vision_strength>0

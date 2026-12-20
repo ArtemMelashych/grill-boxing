@@ -65,6 +65,8 @@ var fall_length = .68
 var support = 0
 var rock_turn = 0.0
 var exhaustion=0.0
+var evade=0.0      # 0..1, how far he is slipping or ducking an incoming punch behind the guard
+var evade_kind=0   # 0 slip to the side (jab), 1 bob under (hook), 2 sway back (uppercut)
 var windup = 0.0
 var hook_level=0.0
 var shoulder_drive=0.0
@@ -268,8 +270,10 @@ func stagger_step():
 		feet[j]=step_from[j]+xyz(retreat*curve(p),-step_from[j].y*curve(p)+arc*(.105 if first else .067)*sat(retreat.length()/.32))
 
 func advance(b,input,now,emit):
-	var critical=hp>0 and hp<=1.0 and rock_left<=0 and lost<=0 and hang<=0 and clinch_t<0
-	exhaustion=move_toward(exhaustion,1.0 if critical else 0.0,DT*(3.6 if critical else 2.8))
+	# Worn out from 10 HP down: clearly sluggish and swaying at 10, strong at 5, all of it from 3.
+	var steady=rock_left<=0 and lost<=0 and hang<=0 and clinch_t<0
+	var worn=pow(sat((11.0-hp)/8.0),.8) if hp>0 and steady else 0.0
+	exhaustion=move_toward(exhaustion,worn,DT*(3.6 if worn>exhaustion else 2.8))
 	if rock_left>0:
 		rock_left=maxf(0,rock_left-DT)
 		stagger_step()
@@ -331,6 +335,8 @@ func advance(b,input,now,emit):
 			# A fresh fighter whips the right hand in; it slows as health and stamina run down.
 			var fresh=.6*sat(energy/100.0)+.4*sat(hp/100.0)
 			rate=lerpf(1.0,1.75,fresh)
+		# In a combination every next punch comes faster and snappier.
+		if not charged_attack and combo>0 and now-last_hit<CHAIN_GAP+.3: rate*=1.0+.15*mini(combo,3)
 		rate*=1.0-exhaustion*(.16 if charged_attack else .28)
 		t+=DT*(.58+.42*sat(fatigue/50.0))*profile.speed*rate
 		if charged_attack and previous_t<LAND[1]: t=minf(t,LAND[1])
@@ -431,6 +437,18 @@ func advance(b,input,now,emit):
 		var lat=move.project(dir.orthogonal())
 		if lat.length()>.3: side_lean=lat.normalized()*.24
 	var balance=move.normalized()*.34 if blocking else side_lean
+	# Behind the guard he reads the incoming punch: slips a jab, bobs under a hook, sways back from an uppercut.
+	var target_evade=0.0
+	if blocking and b.attack>=0 and b.contact<0 and not b.charged_attack:
+		var land_at=LAND[b.attack]
+		# Fully committed by the time the fist is halfway out: a jab meets the gloves well before its landing point.
+		target_evade=sat(b.t/(START[b.attack]+(land_at-START[b.attack])*.45))*(1-sat((b.t-land_at)/.14))
+		evade_kind=mini(b.attack,2)
+		if evade_kind==0:
+			var from=Vector2(b.fists[0].x,b.fists[0].z)
+			var away=signf((pos-from).dot(dir.orthogonal()))
+			balance+=dir.orthogonal()*(away if away!=0 else 1.0)*.44*target_evade
+	evade=move_toward(evade,target_evade,DT*(22.0 if target_evade>evade else 5.0))
 	if exhaustion>0 and not blocking:
 		var phase=now*3.35+id*2.2
 		balance+=dir.orthogonal()*(.21*sin(phase)+.055*sin(phase*1.73))*exhaustion*(1.0-.85*ext)
@@ -587,6 +605,12 @@ func pose(now,target_height):
 	var dodge=curve(guard)*.322
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
 	if loaded: bend+=.06*hip_drive   # a little weight forward; the arm does the work
+	if evade>0:
+		if evade_kind==1:
+			flex-=.21*evade   # bob under the hook
+			bend+=.1*evade
+		elif evade_kind==2: bend-=.25*evade   # sway back from the uppercut
+		else: flex-=.04*evade
 	y=.81+flex
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
