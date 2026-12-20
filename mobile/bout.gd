@@ -74,6 +74,10 @@ var referee_speed=0.0
 var referee_enabled=false
 var ref_pushing=false   # referee has both hands on the standing fighter, walking him back
 var separated=false     # the standing fighter has been moved off the man who is down
+var ref_was_pushing=false
+var push_time=0.0
+var push_spot=Vector2.INF
+var ref_side=0          # which way round the man who is down the referee walks: -1 or 1, 0 when the way is clear
 
 func move_referee():
 	var current=Vector2(referee_x,referee_z)
@@ -99,23 +103,33 @@ func move_referee():
 			# Step in chest to chest with the standing man, between him and the one who is down.
 			var toward=(standing.pos-fallen.pos).normalized() if standing.pos!=fallen.pos else -fallen.dir
 			spot=standing.pos-toward*(standing.profile.body_radius+.68)
+		# New goal, new way round.
+		if pushing!=ref_was_pushing: ref_side=0
+		ref_was_pushing=pushing
 		# Hands on him once he is close enough to reach.
 		ref_pushing=pushing and current.distance_to(standing.pos)<standing.profile.body_radius+1.0
-		# Walk round the man who is down, not into him: head for a point beside him first.
+		# He always comes in from the front of the man who is down, never over or behind him:
+		# from behind, first round to his side, then to his front, then on to his goal.
 		var target=spot
-		var round_r=fallen.profile.body_radius+.95
-		var near_line=Geometry2D.get_closest_point_to_segment(fallen.pos,current,spot)
-		if near_line.distance_to(fallen.pos)<round_r and current.distance_to(spot)>.3:
-			var perp=(spot-current).orthogonal().normalized()
-			# Round the side where the other fighter is not.
-			if perp.dot(standing.pos-fallen.pos)>0: perp=-perp
-			target=fallen.pos+perp*(round_r+.3)
+		var round_r=fallen.profile.body_radius+.75
+		var front=fallen.dir.normalized() if fallen.dir.length()>.01 else Vector2.RIGHT
+		var rel=current-fallen.pos
+		var ahead=rel.dot(front)
+		var blocked=Geometry2D.get_closest_point_to_segment(fallen.pos,current,spot).distance_to(fallen.pos)<round_r
+		# Behind him: out to his side first. Beside or in front: straight on, sliding round his front.
+		if ahead<-.1*rel.length() and current.distance_to(spot)>.3 and blocked:
+			if ref_side==0: ref_side=1 if rel.dot(front.orthogonal())>=0 else -1
+			target=fallen.pos+front.orthogonal()*ref_side*(round_r+.3)+front*.6
+			target=target.clamp(Vector2(-3.55,-1.62),Vector2(3.55,1.35))
+		else:
+			ref_side=0
 		var step=current.move_toward(target,DT*3.4)
 		# Never through the man on the canvas: keep off his whole body, not just his centre.
-		var lying_to=fallen.pos+(fallen.fall_dir.normalized()*1.5 if fallen_lying(fallen) and fallen.fall_dir.length()>.01 else Vector2.ZERO)
+		# On one knee he leans out over his front foot, so that counts as body too.
+		var lying_to=fallen.pos+(fallen.fall_dir.normalized()*1.5 if fallen_lying(fallen) and fallen.fall_dir.length()>.01 else front*.45*fallen.kneel)
 		var closest=Geometry2D.get_closest_point_to_segment(step,fallen.pos,lying_to)
 		var off=step-closest
-		var clear=fallen.profile.body_radius+(.4 if pushing else .62)
+		var clear=fallen.profile.body_radius+.72
 		if off.length()<clear: step=closest+(off.normalized() if off.length()>.001 else Vector2.UP)*clear
 		var keep=standing.profile.body_radius+(.7 if pushing else 1.25)
 		var away=step-standing.pos
@@ -511,6 +525,9 @@ func start_down(b):
 	phase="down"
 	separated=false
 	ref_pushing=false
+	ref_side=0
+	push_time=0.0
+	push_spot=Vector2.INF
 	downed=b.id
 	count_t=0.0
 	counted=0
@@ -562,24 +579,38 @@ func knocked(dt,inputs):
 	# The referee walks him back with both hands until there is room to count; he holds there.
 	var spot=(b.pos+away*3.3).clamp(-Boxer.LIMIT*.95,Boxer.LIMIT*.95)
 	if not fallen_lying(b):
-		# Down on one knee: the referee counts in front of him, so the other man goes off to the side.
+		# Down on one knee: the referee counts in front of him, so the other man goes back and off
+		# to the side, straight away from him at first rather than round him.
 		var best=-INF
 		for turn in [1.25,-1.25]:
-			var side_spot=b.pos+b.dir.rotated(turn)*3.0
+			var side_spot=b.pos+(b.dir.rotated(turn)+away).normalized()*3.0
 			var room=-absf(side_spot.x)/Boxer.LIMIT.x-absf(side_spot.y)/Boxer.LIMIT.y
 			if room>best:
 				best=room
 				spot=side_spot.clamp(-Boxer.LIMIT*.95,Boxer.LIMIT*.95)
-	if not separated and a.pos.distance_to(spot)<.15: separated=true
+	# Where he is being walked to is settled when the referee starts on him, not re-picked each step.
+	if separated or push_spot==Vector2.INF: push_spot=spot
+	spot=push_spot
+	if not separated and (a.pos.distance_to(spot)<.15 or a.pos.distance_to(b.pos)>=3.0): separated=true
+	# Walks back in on the man who is down: the referee comes over and moves him off again.
+	if separated and a.pos.distance_to(b.pos)<2.0:
+		separated=false
+		push_time=0.0
+		push_spot=Vector2.INF
 	var command=inputs[a.id]
 	var move=Vector2.ZERO
-	if separated and a.id==0 and command.move.length()>.05: move=command.move
+	var held=ref_pushing and not separated
+	# Free to walk the ring during the count, except while the referee has hands on him.
+	if not held and a.id==0 and command.move.length()>.05: move=command.move
 	var hand=command.hand if a.id==0 and separated else -1
 	var blocking=command.block if a.id==0 else false
 	a.advance(b,{move=move,hand=hand,block=blocking},now,notify)
 	if (ref_pushing or not referee_enabled) and not separated:
 		# Walked back step by step: the legs step with it, facing the man he dropped.
 		var shoved=a.pos.move_toward(spot,dt*1.3)
+		# Pinned on the ropes or held up by his own feet: a firm second and a half is enough.
+		push_time+=dt
+		if shoved.distance_to(a.pos)<dt*.3 or push_time>1.5: separated=true
 		a.vel=(shoved-a.pos)/dt
 		a.pos=shoved
 		a.gait=lerpf(a.gait,Boxer.sat(a.vel.length()/2.45)+.35,dt*12)
@@ -587,9 +618,21 @@ func knocked(dt,inputs):
 	# Reserve the space between heels and head until the count ends.
 	var extent=b.fall_pose if b.knockdown_fall and not b.rope_down else 0.0
 	var nearest=b.pos
+	var clear=a.profile.body_radius+b.profile.body_radius+.09
 	if extent>0:
 		nearest=Geometry2D.get_closest_point_to_segment(a.pos,b.pos-b.fall_dir*.52*extent,b.pos+b.fall_dir*1.72*extent)
-	var clear=a.profile.body_radius+b.profile.body_radius+.09
+	elif b.kneel>0:
+		# On one knee he folds forward: head and gloves reach out in front of his feet.
+		nearest=Geometry2D.get_closest_point_to_segment(a.pos,b.pos,b.pos+b.dir*.45*b.kneel)
+		clear+=.15*b.kneel
+	# The moment he goes down the puncher takes a half step back instead of standing inside him.
+	if count_t<.45 and a.pos.distance_to(nearest)<clear+.55:
+		var back=nearest.direction_to(a.pos) if a.pos!=nearest else away
+		var step_back=a.pos+back*dt*2.0
+		a.vel=(step_back-a.pos)/dt
+		a.pos=step_back
+		a.gait=lerpf(a.gait,.8,dt*12)
+		a.walk+=dt*6
 	var outward=nearest.direction_to(a.pos)
 	if outward==Vector2.ZERO: outward=away
 	if a.pos.distance_to(nearest)<clear:
