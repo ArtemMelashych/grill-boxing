@@ -95,10 +95,15 @@ window.grillTurn=()=>matchMedia('(orientation:portrait)').matches&&(matchMedia('
 // Some mobile browsers report the new orientation before the viewport has settled.
 // Re-run Godot's canvas sizing once the physical rotation finishes.
 let turnResizeTimer=0;
+function syncTurn(){
+ document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+}
+window.addEventListener('resize',syncTurn,{passive:true});
+matchMedia('(orientation:portrait)').addEventListener?.('change',syncTurn);
 function settleTurn(){
  clearTimeout(turnResizeTimer);
  turnResizeTimer=setTimeout(()=>{
-  document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+  syncTurn();
   window.dispatchEvent(new Event('resize'));
  },320);
 }
@@ -113,7 +118,7 @@ window.grillSafe=()=>{
  return JSON.stringify(window.grillTurn()?{l:t,t:r,r:b,b:l,w:innerHeight}:{l,t,r,b,w:innerWidth});
 };
 const splash=document.getElementById('status');
-document.documentElement.classList.toggle('grill-turned',window.grillTurn());
+syncTurn();
 const phaseText=document.getElementById('phase');
 const pct=document.getElementById('percent');
 const fill=document.getElementById('fill');
