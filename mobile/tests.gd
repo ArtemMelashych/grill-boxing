@@ -393,7 +393,25 @@ func bot_foul_tests():
 			if g.phase!="fight": break
 		check(low==0,"bot never goes low after a foul")
 
+func auto_release_tests():
+	# Holding the hook button: the super hook fires by itself at 2 s; letting go later throws nothing more.
+	var g=fight_at(3.0)
+	var hold=frame()
+	hold.hold_right=true
+	var fired=-1.0
+	for i in 300:
+		g.tick([hold,frame()])
+		if g.pair[0].attack==1 and g.pair[0].charged_attack and fired<0: fired=g.now
+	check(fired>0,"super hook fires by itself")
+	for i in 120: g.tick([hold,frame()])
+	var rel=frame(Vector2.ZERO,1)
+	rel.release_right=true
+	g.tick([rel,frame()])
+	for i in 5: g.tick([frame(),frame()])
+	check(g.pair[0].attack<0,"release after the auto throw does nothing")
+
 func _initialize():
+	auto_release_tests()
 	bot_foul_tests()
 	arrows_and_foul_tests()
 	combo_and_evade_tests()

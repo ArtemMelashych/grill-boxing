@@ -207,6 +207,7 @@ var charged_attack := false
 var lost := 0.0   # seconds of disorientation after eating a clean super hook
 var lost_kind := 0   # 0 wobbling about, 1 legs gone (sagging, backing off), 2 drunken spin
 var tremor := 0.0   # seconds of shaking left after taking a super hook on the gloves
+const AUTO_RELEASE=2.0
 var charge_broken := false   # knocked out of the wind-up: the release that follows does nothing
 var swing_through := 0.0   # a missed super hook carrying on past the target
 var impact := 0.0
@@ -396,6 +397,11 @@ func advance(b,input,now,emit):
 	if charging_right:
 		if wants_charge and not blocking and not stun and not hanging and queued<0:
 			if charge_time<1.0 and charge_time+DT>=1.0: emit.call("charged",self,true)
+			if charge_time+DT>=AUTO_RELEASE:
+				# Held for 2 s: the super hook goes by itself (no running round with a cocked fist);
+				# letting go of the button afterwards throws nothing.
+				release_charge(now)
+				charge_broken=true
 			charge_time=minf(4.5,charge_time+DT)
 			charge_w=.8*curve((charge_time-.11)/.55)+.2*curve((charge_time-.66)/.34)
 			regen=.18
