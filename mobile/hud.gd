@@ -394,6 +394,7 @@ func draw_frame():
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down","foul"]:
 		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
+		draw_cameo()   # under the pad: the chef peeks out from behind the buttons
 		fade=.5 if game.phase!="count" else 1.0
 		if playing or game.phase=="foul" or (game.phase=="down" and game.downed==1): draw_pad()
 		fade=1.0
@@ -405,7 +406,6 @@ func draw_frame():
 			draw_getup(Vector2(x,center+80),74.0)
 			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
-		draw_cameo()
 		if not OS.has_feature("mobile") and not pad.touch_active: txt("Стрелки/WASD    Q  Прямой    E  Хук    Z  Апперкот    R  Блок    ↓+удар  в корпус    R+→→  толчок    ←←  отскок",x,bottom-28,15,MILK,true,6)
 		return
 	var paused=game.phase=="pause"
