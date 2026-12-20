@@ -502,6 +502,8 @@ func draw(a,game,jaw):
 	shake+=a.rock_turn*(1-maxf(kn,fall))
 	# Lost after a super hook: sharp head shakes, as if trying to clear it.
 	if a.lost>0: shake+=[sin(now*25)*.3,sin(now*9)*.16,0.0][a.lost_kind]*B.sat(a.lost/.25)
+	# Coming round after a double signature combo: slow, heavy head shakes.
+	if a.stagger>0: shake+=sin(now*11)*.26*B.sat(a.stagger/.4)*B.sat((a.STAGGER_KNEE-a.stagger)/.5 if a.stagger_kind==0 else 1.0)
 	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	hip_yaw+=.34*(a.hip_drive-a.shoulder_drive)+.075*a.windup

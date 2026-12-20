@@ -75,6 +75,12 @@ var bounce=0.0         # hopping on his heels while he gets over it
 var glove_up=0.0       # glove raised: ready to go on
 var shove_t=0.0        # both hands out, pushing the opponent off
 var dash_cool=0.0
+# Caught by a signature combo twice in a row: down on one knee for a moment with a glove held out,
+# or slumped on the ropes if his back was to them; shakes his head and comes back.
+var stagger=0.0
+var stagger_kind=0     # 0 one knee, 1 on the ropes
+const STAGGER_KNEE=2.4
+const STAGGER_ROPE=1.5
 var sig_streak=0       # own signature combos landed back to back (easter egg on the second)
 var sig_last=-100.0
 const SHOVE=.32
@@ -293,6 +299,15 @@ func advance(b,input,now,emit):
 		input={move=Vector2.ZERO,hand=-1,block=input.block and rock_left<ROCK_WINDOW*.22}
 		queued=-1
 		vel=Vector2.ZERO
+	if stagger>0:
+		stagger=maxf(0,stagger-DT)
+		input={move=Vector2.ZERO,hand=-1,block=false}
+		queued=-1
+		vel=vel.move_toward(Vector2.ZERO,DT*12)
+		if stagger_kind==0:
+			var k=STAGGER_KNEE-stagger
+			kneel=curve(k/.3)*(1-curve((k-(STAGGER_KNEE-.65))/.6))
+		if stagger<=0: kneel=0.0
 	var previous_t=t
 	var move:Vector2=input.move
 	if clinch_t>=0.0:
@@ -490,6 +505,30 @@ func advance(b,input,now,emit):
 	tilt+=tilt_v*DT
 	gait=lerpf(gait,sat(vel.length()/2.45),DT*16)
 	walk+=DT*(2+vel.length()*4.3)
+
+func start_stagger(push,emit):
+	cancel_hands()
+	rock_left=0
+	lost=0
+	daze=0
+	guard=0
+	vel=Vector2.ZERO
+	# Back to the ropes: hangs on them instead of going down.
+	var roped=false
+	for i in 2:
+		if absf(pos[i])>LIMIT[i]-.75 and push[i]*signf(pos[i])>.4:
+			rope_n=Vector2.ZERO
+			rope_n[i]=signf(pos[i])
+			roped=true
+	if roped:
+		stagger_kind=1
+		stagger=STAGGER_ROPE
+		hang=STAGGER_ROPE
+		hang_cool=STAGGER_ROPE+HANG_REST
+		emit.call("rope",self,true)
+	else:
+		stagger_kind=0
+		stagger=STAGGER_KNEE
 
 # Both gloves into his chest: he stumbles back a step with the guard knocked open.
 func shove(b,emit):
@@ -768,6 +807,12 @@ func pose(now,target_height):
 			fists[i]+=xyz(-dir*.16*jolt,0)+Vector3(sin(now*61+i*2.1),sin(now*53+i),cos(now*67+i*1.3))*.028*k
 		head+=Vector3(sin(now*47),0,cos(now*59))*.018*k
 		tilt+=sin(now*43)*.01*k
+	if stagger>0 and stagger_kind==0 and kneel>0:
+		# Down on one knee, head bowed: one glove held straight out in front, the other on the knee.
+		var kn=curve(kneel)
+		fists[0]=fists[0].lerp(xyz(pos+dir*.9-dir.orthogonal()*.1,profile.stature+profile.head_height-1.97-.3),kn)
+		fists[1]=fists[1].lerp(xyz(pos+dir*.45+dir.orthogonal()*.2,.6),kn)
+		head+=xyz(dir*.1,-.28)*kn
 	if hang_w>0:
 		head+=xyz(rope_n*.27*hang_w,-.17*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
@@ -796,6 +841,7 @@ func keep_inside_ropes():
 		slip*=scale_by
 
 func check_contact(b):
+	if b.stagger>0: return {}
 	if attack<0 or contact>=0 or t<START[attack] or t>LAND[attack]+.017: return {}
 	var p=fists[mini(1,attack)]
 	var alignment=(pos-b.pos).normalized().dot(b.dir)
@@ -878,6 +924,7 @@ func resolve(b,c,now,emit):
 		if combo>=3: combo_name=COMBOS.get(",".join(chain.slice(-3).map(func(x): return str(x))),"")
 		if combo>=2 and not combo_name: combo_name=COMBOS.get(",".join(chain.slice(-2).map(func(x): return str(x))),"")
 		# Every clean hit in a chain lands a little harder; a named combination adds more.
+		var staggers=false
 		var special=combo>=3 and chain.slice(-3)==profile.signature().hands and not charged
 		if special:
 			combo_name=profile.signature().title.to_upper()
@@ -886,6 +933,7 @@ func resolve(b,c,now,emit):
 			sig_last=now
 			if sig_streak>=2:
 				sig_streak=0
+				staggers=true
 				emit.call("cameo",self,true)
 		combo_bonus=(1+.06*mini(combo-1,5))*(1.25 if special else (1.1 if combo_name else 1.0))
 		power*=(1+drive)*(1.18 if c.counter else 1.0)*(1.14 if c.flank else 1.0)*(.82+.18*sat(fatigue/50))*combo_bonus
@@ -950,6 +998,7 @@ func resolve(b,c,now,emit):
 		b.queued_charge=false
 		last_hit=now
 		score+=power
+		if staggers and b.hp>0 and not b.floored: b.start_stagger(dir,emit)
 		emit.call("hit",b,hard)
 		if charged: charge_w=0.0
 	if c.block and not b.rocked and previous_hp>ROCK_HP and b.hp>0 and b.hp<=ROCK_HP:
