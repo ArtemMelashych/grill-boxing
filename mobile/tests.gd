@@ -296,7 +296,90 @@ func combo_and_evade_tests():
 			most=maxf(most,e.pair[1].evade)
 		check(most>.6 and e.pair[1].evade_kind==hand,"guard reacts to the punch")
 
+func fight_at(gap):
+	var g=Bout.new()
+	g.begin()
+	g.phase="fight"
+	g.pair[0].pos=Vector2(-gap*.5,0)
+	g.pair[1].pos=Vector2(gap*.5,0)
+	for i in 20: g.tick([frame(),frame()])
+	return g
+
+func arrows_and_foul_tests():
+	# Guard up and a double tap forward: both gloves shove him back with his guard knocked open.
+	var g=fight_at(1.3)
+	var e0=g.pair[0].energy
+	for i in 10: g.tick([frame(Vector2.ZERO,-1,true),frame()])
+	var cmd=frame(Vector2.ZERO,-1,true)
+	cmd.double=Vector2.RIGHT
+	g.tick([cmd,frame()])
+	check(g.pair[0].shove_t>0 and g.pair[1].broken>0 and g.pair[1].vel.x>3,"shove pushes him off")
+	for i in 40: g.tick([frame(),frame()])
+	check(g.pair[1].pos.x>1.2,"shoved back a step")
+	# Without the guard a double tap forward is no shove.
+	g=fight_at(1.3)
+	cmd=frame()
+	cmd.double=Vector2.RIGHT
+	g.tick([cmd,frame()])
+	check(g.pair[0].shove_t==0,"no shove without the guard")
+	# Double tap away hops back; up or down steps aside.
+	g=fight_at(2.0)
+	cmd=frame()
+	cmd.double=Vector2.LEFT
+	g.tick([cmd,frame()])
+	check(g.pair[0].vel.x<-4,"hop back")
+	g=fight_at(2.0)
+	cmd=frame()
+	cmd.double=Vector2.DOWN
+	g.tick([cmd,frame()])
+	check(g.pair[0].vel.y>4,"step aside")
+	# Down arrow with the jab: it goes to the body.
+	seed(3)
+	var body=0
+	for n in 6:
+		g=fight_at(1.6)
+		cmd=frame(Vector2.ZERO,0)
+		cmd.low=true
+		g.tick([cmd,frame()])
+		check(g.pair[0].low_attack,"body jab thrown low")
+		var e1=g.pair[1].energy
+		for i in 60:
+			g.tick([frame(),frame()])
+		if g.pair[1].received==1 and g.pair[1].energy<e1-3: body+=1
+	check(body>=4,"body jab lands and drains stamina")
+	# A body hook into a fighter bobbing under it behind his guard: a low blow; the clock stops,
+	# he doubles over, then the bout goes on. The third one disqualifies.
+	var fouls=0
+	var resumed=false
+	var bent=0.0
+	g=fight_at(1.5)
+	for n in 40:
+		if g.phase=="end": break
+		g.pair[0].pos=Vector2(-.75,0)
+		g.pair[1].pos=Vector2(.75,0)
+		g.pair[0].energy=100
+		for i in 10: g.tick([frame(),frame(Vector2.ZERO,-1,true)])
+		cmd=frame(Vector2.ZERO,1)
+		cmd.low=true
+		g.tick([cmd,frame(Vector2.ZERO,-1,true)])
+		for i in 80:
+			g.tick([frame(),frame(Vector2.ZERO,-1,true)])
+			if g.phase=="foul": break
+		if g.phase=="foul":
+			fouls+=1
+			var clock=g.remaining
+			for i in 900:
+				if g.phase!="foul": break
+				bent=maxf(bent,g.pair[1].groin)
+				g.tick([frame(Vector2.ZERO,0),frame(Vector2.ZERO,0)])
+			check(g.remaining==clock or g.phase=="end","clock stops for the foul")
+			if g.phase=="fight": resumed=true
+	check(fouls==2 and bent>.9,"low blows double him over")
+	check(resumed,"bout goes on after a low blow")
+	check(g.phase=="end" and g.dq and g.winner==1,"second low blow disqualifies")
+
 func _initialize():
+	arrows_and_foul_tests()
 	combo_and_evade_tests()
 	last_hp_tests()
 	recovery_tests()

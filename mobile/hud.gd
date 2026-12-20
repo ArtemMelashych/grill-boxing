@@ -256,23 +256,35 @@ func draw_corner(i,choosing):
 				panel(Rect2(bar.position,Vector2(bar.size.x*clampf(stats[j][1],0,1.3)/1.3,bar.size.y)),GOLD if picked_profile.model_index==game.picks[i] else col,4)
 				txt("%d"%roundi(stats[j][1]*100),sx+stat_w*.5,y+215,13,MILK)
 
+# Classic console cross: four separate keys pointed at the centre, each with a sunken triangle,
+# a diagonal presses the two keys it sits between.
+func draw_arrows(center):
+	var r=pad.radius*1.3
+	var m=pad.move
+	if not m:
+		for code in pad.keys:
+			if code in pad.KEY_DIRS: m+=pad.KEY_DIRS[code]
+	var w=r*.52
+	for j in 4:
+		var d=[Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP][j]
+		var n=d.orthogonal()
+		var lit=m.dot(d)>.3
+		var sink=d*2.0 if lit else Vector2.ZERO   # a pressed key sinks a touch
+		var c=center+sink
+		var key=PackedVector2Array([c+d*r*.1,c+d*r*.34+n*w*.5,c+d*r*.9+n*w*.5,c+d*r*.9-n*w*.5,c+d*r*.34-n*w*.5])
+		var shadow=PackedVector2Array()
+		for q in key: shadow.append(q+Vector2(0,4))
+		draw_colored_polygon(shadow,a(Color("03060ea0")))
+		draw_colored_polygon(key,a(GOLD if lit else Color("2b3350e8")))
+		key.append(key[0])
+		draw_polyline(key,a(MILK if lit else Color("9bb4dcb0")),2.5,true)
+		var tip=c+d*r*.82
+		draw_colored_polygon(PackedVector2Array([tip,tip-d*r*.27+n*w*.36,tip-d*r*.27-n*w*.36]),a(INK if lit else Color("c9d6f0e0")))
+
 func draw_pad():
 	var center=pad.stick
 	var held=pad.fingers.values()
-	draw_circle(center,pad.radius+8,a(Color("07102055")))
-	draw_circle(center,pad.radius,a(Color("111a308c")))
-	draw_arc(center,pad.radius,0,TAU,64,a(Color("91d7ff9a")),3,true)
-	draw_arc(center,pad.radius*.76,0,TAU,64,a(Color("91d7ff32")),2,true)
-	for j in 8:
-		var dir=Vector2.from_angle(TAU*j/8.0)
-		draw_line(center+dir*(pad.radius-10),center+dir*(pad.radius-4),a(Color("c3e3ff70")),2,true)
-	var knob=center+pad.move*pad.radius*.64
-	var knob_r=clampf(pad.radius*.43,34,46)
-	draw_circle(knob,knob_r+4,a(Color("06101f55")))
-	draw_circle(knob,knob_r,a(Color("1478edc9")))
-	draw_circle(knob-Vector2(0,knob_r*.12),knob_r*.72,a(Color("3998ffb8")))
-	draw_arc(knob,knob_r,0,TAU,48,a(Color("fff6dfcc")),2,true)
-	txt("✦" if font.has_char(10022) else "+",knob.x,knob.y,26)
+	draw_arrows(center)
 	for j in 4:
 		var p=pad.centers[j]
 		var pressed=j in held or [KEY_Q,KEY_E,KEY_R,KEY_Z][j] in pad.keys
@@ -358,7 +370,7 @@ func draw_frame():
 	var elapsed=minf(.1,(t-top_clock)/1000.0)
 	top_clock=t
 	# Top bars: a slow, smooth ease to half over five seconds once the bout is on; back at once otherwise.
-	fight_time=fight_time+elapsed if game.phase in ["fight","down","ko","break"] else 0.0
+	fight_time=fight_time+elapsed if game.phase in ["fight","down","ko","break","foul"] else 0.0
 	top_alpha=1.0-.5*smoothstep(0.0,5.0,fight_time)
 	fade=snappedf(top_alpha,.004)
 	for i in 2: draw_corner(i,game.phase=="end")
@@ -366,10 +378,10 @@ func draw_frame():
 	txt("РАУНД  %d / 3"%game.round_no,x,y+21,18,GOLD)
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
-	if playing or game.phase in ["ko","break","down"]:
+	if playing or game.phase in ["ko","break","down","foul"]:
 		btn("pause","II",x+144,y+34,60,62,INK,GOLD,26)
 		fade=.5 if game.phase!="count" else 1.0
-		if playing or (game.phase=="down" and game.downed==1): draw_pad()
+		if playing or game.phase=="foul" or (game.phase=="down" and game.downed==1): draw_pad()
 		fade=1.0
 		var counting=game.phase=="down"
 		if game.pop:
@@ -379,7 +391,7 @@ func draw_frame():
 			draw_getup(Vector2(x,center+80),74.0)
 			if not game.rising: txt("Жми быстрее, пока не досчитали до 10!",x,center+190,18,MILK,true,6)
 		if game.status: txt(game.status,x,bottom-125,24,MILK,true,7)
-		if not OS.has_feature("mobile") and not pad.touch_active: txt("WASD    •    Q  Прямой    E  Хук    Z  Апперкот    R  Блок",x,bottom-28,16,MILK,true,6)
+		if not OS.has_feature("mobile") and not pad.touch_active: txt("Стрелки/WASD    Q  Прямой    E  Хук    Z  Апперкот    R  Блок    ↓+удар  в корпус    R+→→  толчок    ←←  отскок",x,bottom-28,15,MILK,true,6)
 		return
 	var paused=game.phase=="pause"
 	var cy=center+10 if game.phase=="intro" else center+6
@@ -394,7 +406,7 @@ func draw_frame():
 	else:
 		if game.phase!="intro":
 			var result="НИЧЬЯ" if game.winner<0 else ("ПОБЕДА" if game.winner==0 else "ПОРАЖЕНИЕ")
-			txt("НОКАУТ" if game.knockout else "РЕШЕНИЕ СУДЕЙ",x,cy-159*vertical_scale,roundi(17*vertical_scale),LIGHT)
+			txt("НОКАУТ" if game.knockout else ("ДИСКВАЛИФИКАЦИЯ" if game.dq else "РЕШЕНИЕ СУДЕЙ"),x,cy-159*vertical_scale,roundi(17*vertical_scale),LIGHT)
 			txt(result,x,cy-114*vertical_scale,roundi(43*vertical_scale),GOLD)
 			var a=game.pair[0]
 			var b=game.pair[1]

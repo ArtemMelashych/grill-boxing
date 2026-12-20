@@ -70,7 +70,7 @@ func publish_phase():
 		if document: document.documentElement.setAttribute("data-bout",game.phase)
 
 func phase_changed():
-	if game.phase!="fight":
+	if game.phase not in ["fight","foul"]:
 		vision.hide()
 		vision_strength=0.0
 	publish_phase()
@@ -84,7 +84,7 @@ func phase_changed():
 func suspend():
 	if not ready_to_play: return
 	pad.clear()
-	if game.phase in ["fight","count","break","ko","down"]: game.pause()
+	if game.phase in ["fight","count","break","ko","down","foul"]: game.pause()
 
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
@@ -163,7 +163,7 @@ func _input(e):
 		hud.drag_move(e.position)
 	elif (e is InputEventScreenTouch and not e.pressed) or (e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION):
 		hud.drag_end()
-	if game.phase in ["count","fight","down"]: pad.handle(e,game.phase in ["fight","down"])
+	if game.phase in ["count","fight","down","foul"]: pad.handle(e,game.phase in ["fight","down"])
 
 func _physics_process(_dt):
 	if game.phase=="pause": return
@@ -178,7 +178,7 @@ func _physics_process(_dt):
 func update_vision(dt):
 	# Vision blurs and pulses from 10 HP down: clearly there at 10, strong at 5, full from 3.
 	var hp=game.pair[0].hp
-	var target=pow(clampf((11.0-hp)/8.0,0,1),.7) if game.phase=="fight" and hp>0 else 0.0
+	var target=pow(clampf((11.0-hp)/8.0,0,1),.7) if game.phase in ["fight","foul"] and hp>0 else 0.0
 	if target==0 and vision_strength==0: return
 	vision_strength=move_toward(vision_strength,target,dt*(3.6 if target>vision_strength else 1.65))
 	vision.visible=vision_strength>0

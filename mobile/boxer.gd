@@ -66,6 +66,16 @@ var support = 0
 var rock_turn = 0.0
 var exhaustion=0.0
 var evade=0.0      # 0..1, how far he is slipping or ducking an incoming punch behind the guard
+var low_attack=false   # this punch goes to the body (thrown with the down arrow held)
+var queued_low=false
+var low_drop=.6        # how far below the head a body shot aims
+var fouls=0            # low blows this bout: a warning, then a point off, then disqualified
+var groin=0.0          # 0..1 doubled over after a low blow
+var bounce=0.0         # hopping on his heels while he gets over it
+var glove_up=0.0       # glove raised: ready to go on
+var shove_t=0.0        # both hands out, pushing the opponent off
+var dash_cool=0.0
+const SHOVE=.32
 var evade_kind=0   # 0 slip to the side (jab), 1 bob under (hook), 2 sway back (uppercut)
 var windup = 0.0
 var hook_level=0.0
@@ -228,6 +238,7 @@ func _init(index,data,old=null):
 		damage=old.damage.duplicate()
 		received=old.received
 		wins=old.wins
+		fouls=old.fouls
 	energy=energy_limit()
 	pose(0,1.97)
 
@@ -298,6 +309,7 @@ func advance(b,input,now,emit):
 	if input.hand>=0 and not released_charge:
 		queued=input.hand
 		queued_charge=false
+		queued_low=bool(input.get("low",false))
 		until=now+.18
 	if lost>0:
 		# Disoriented: no punches, no guard, legs wander off where they like.
@@ -399,6 +411,8 @@ func advance(b,input,now,emit):
 		if energy>=energy_cost:
 			attack=queued
 			charged_attack=queued_charge
+			low_attack=queued_low and not queued_charge
+			low_drop=clampf(b.head.y-b.torso.y,.35,.9)
 			if charged_attack: charge_w=0.0
 			previous_t=0
 			t=START[1] if charged_attack else 0
@@ -416,6 +430,21 @@ func advance(b,input,now,emit):
 		queued_charge=false
 		queued=-1
 	if not regen and attack<0 and not charging_right: energy=minf(energy_limit(),energy+DT*(16 if blocking else 25)*profile.stamina)
+	# Double tap on the arrows: toward him behind the guard shoves him off, away hops back, up or down steps aside.
+	shove_t=maxf(0,shove_t-DT)
+	dash_cool=maxf(0,dash_cool-DT)
+	var tap:Vector2=input.get("double",Vector2.ZERO)
+	if tap and dash_cool<=0 and attack<0 and not stun and not hanging and rock_left<=0 and lost<=0 and not charging_right:
+		var toward=tap.normalized().dot(dir)
+		if toward>.5:
+			if input.block and gap<1.8 and energy>=8: shove(b,emit)
+		elif energy>=5:
+			vel=-dir*5.4 if toward<-.5 else tap.project(dir.orthogonal()).normalized()*4.8
+			energy-=5
+			regen=.2
+			dash_cool=.5
+			emit.call("step",self,false)
+	if attack>=0 and low_attack: move=Vector2.ZERO   # plants his feet for the body shot
 	var stamina_drive=.42+.58*sat(energy/65.0)
 	stamina_drive*=1.0-.24*exhaustion
 	var speed=(1.12 if attack>=0 else (1.46 if blocking else 3.26))*stamina_drive*profile.speed*(.38 if charging_right else 1.0)
@@ -459,6 +488,24 @@ func advance(b,input,now,emit):
 	tilt+=tilt_v*DT
 	gait=lerpf(gait,sat(vel.length()/2.45),DT*16)
 	walk+=DT*(2+vel.length()*4.3)
+
+# Both gloves into his chest: he stumbles back a step with the guard knocked open.
+func shove(b,emit):
+	shove_t=SHOVE
+	dash_cool=1.1
+	energy-=8
+	regen=.3
+	clinch_t=-1.0
+	clinch_role=0
+	b.clinch_t=-1.0
+	b.clinch_role=0
+	b.cancel_hands()
+	b.guard=0
+	b.broken=maxf(b.broken,.45)
+	b.stun=maxf(b.stun,.3)
+	b.vel=dir*5.6
+	b.lean_v+=2.4
+	emit.call("shove",b,true)
 
 func release_charge(now):
 	queued=1
@@ -574,6 +621,7 @@ func showcase(clock):
 		feet[j]=xyz(pos+dir*stride+dir.orthogonal()*(.2 if j else -.2),.052*sin(PI*step) if j else 0.0)
 
 func pose(now,target_height):
+	if attack>=0 and low_attack: target_height-=low_drop
 	var h=maxi(0,attack)
 	var u=t if attack>=0 else 0.0
 	var start=START[h]
@@ -611,6 +659,12 @@ func pose(now,target_height):
 			bend+=.1*evade
 		elif evade_kind==2: bend-=.25*evade   # sway back from the uppercut
 		else: flex-=.04*evade
+	if attack>=0 and low_attack: flex-=.1*ext   # dips at the knees into the body shot
+	if groin>0:
+		bend+=.4*groin   # doubled over
+		flex-=.27*groin
+	flex+=bounce
+	if shove_t>0: bend+=.1*sin(PI*(1-shove_t/SHOVE))
 	y=.81+flex
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
@@ -666,6 +720,19 @@ func pose(now,target_height):
 					front=lerpf(front,arc,ext*(1.32-.32*ext))
 					side=lerpf(side,.043,ext)
 					height=lerpf(height-.23*wind,target+.22,ext*ext)-.16*sin(PI*ext)
+		if shove_t>0:
+			var k=sin(PI*(1-shove_t/SHOVE))
+			front=lerpf(front,.9*profile.reach,k)
+			side=lerpf(side,s*.2,k)
+			height=lerpf(height,target_height-.55,k)
+		if groin>0:
+			front=lerpf(front,.3,groin)
+			side=lerpf(side,s*.1,groin)
+			height=lerpf(height,.95*profile.stature+profile.head_height-1.97,groin)
+		if glove_up>0 and i==1:
+			front=lerpf(front,.2,glove_up)
+			side=lerpf(side,s*.42,glove_up)
+			height=lerpf(height,2.5*profile.stature+profile.head_height-1.97,glove_up)
 		height-=.53*unsteady
 		height-=.23*exhaustion*(1-guard)*(1-ext if punching else 1.0)
 		if i==0 and windup>0:
@@ -732,10 +799,10 @@ func check_contact(b):
 	var alignment=(pos-b.pos).normalized().dot(b.dir)
 	var around=attack==1 and alignment<.82
 	var block=b.guard>.67 and not b.broken and not around and alignment>.32 and minf(p.distance_to(b.fists[0]),p.distance_to(b.fists[1]))<profile.glove_radius+b.profile.glove_radius-.01
-	if attack==2 and p.y<b.head.y-.41: return {}
+	if attack==2 and not low_attack and p.y<b.head.y-.41: return {}
 	var head_dist=p.distance_to(b.head)
 	var torso_dist=p.distance_to(b.torso)
-	var head_hit=head_dist<=profile.glove_radius+b.profile.head_radius
+	var head_hit=head_dist<=profile.glove_radius+b.profile.head_radius and not low_attack
 	var torso_hit=torso_dist<=profile.glove_radius+b.profile.torso_radius
 	if not block and not head_hit and not torso_hit: return {}
 	if not block and torso_hit and (not head_hit or torso_dist<head_dist):
@@ -748,6 +815,15 @@ func check_contact(b):
 
 func resolve(b,c,now,emit):
 	var previous_hp=b.hp
+	# A body shot that ends up below the belt: he ducked into it, or it simply strayed low.
+	if low_attack and not c.block and c.zone=="body" and b.hp>0 and not b.floored:
+		var ducked=(b.evade if b.evade_kind==1 else 0.0)+.5*b.exhaustion
+		if randf()<(.55 if ducked>.5 else .06):
+			b.hp=maxf(1,b.hp-2.0)
+			b.pain=now
+			b.cancel_hands()
+			emit.call("foul",b,true)
+			return
 	var h=c.hand
 	var hard=h!=0
 	var parry=c.block and b.held<.21

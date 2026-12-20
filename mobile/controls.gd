@@ -11,13 +11,32 @@ var punch=-1
 var right_release=false
 var keys={}
 var touch_active=false
+# Arrows: the finger picks one of eight sectors (diagonals between the arms); a second tap on the
+# same arrow within DOUBLE_MS is a double tap (shove, hop back, step aside).
+var double=Vector2.ZERO
+var last_tap=-1
+var last_tap_ms=-100000
+const DOUBLE_MS=320
+const KEY_DIRS={KEY_D:Vector2.RIGHT,KEY_RIGHT:Vector2.RIGHT,KEY_A:Vector2.LEFT,KEY_LEFT:Vector2.LEFT,KEY_W:Vector2.UP,KEY_UP:Vector2.UP,KEY_S:Vector2.DOWN,KEY_DOWN:Vector2.DOWN}
+
+static func sector(v): return posmod(roundi(v.angle()/(PI/4)),8)
+
+func tapped(v):
+	var s=sector(v)
+	var ms=Time.get_ticks_msec()
+	if s==last_tap and ms-last_tap_ms<DOUBLE_MS:
+		double=Vector2.from_angle(s*PI/4)
+		last_tap=-1
+	else:
+		last_tap=s
+		last_tap_ms=ms
 
 func layout(area):
 	radius=clampf(area.size.y*.23,82.0,104.0)
 	action_radius=clampf(area.size.y*.105,42.0,56.0)
 	block_radius=action_radius*1.08
-	var y=area.end.y-radius-20
-	stick=Vector2(area.position.x+radius+38,y)
+	var y=area.end.y-radius*1.17-14
+	stick=Vector2(area.position.x+radius*1.17+26,y)
 	# Diamond layout: jab left, hook right, uppercut top, block bottom.
 	# A slightly wider center spacing keeps the larger block target from overlapping.
 	var spacing=action_radius*1.58
@@ -28,12 +47,14 @@ func clear():
 	move=Vector2.ZERO
 	punch=-1
 	right_release=false
+	double=Vector2.ZERO
+	last_tap=-1
 	fingers.clear()
 	keys.clear()
 
 func drag(pos):
-	var v=(pos-stick)/(radius*.64)
-	move=v.normalized()*clampf((v.length()-.13)/.87,0,1)
+	var v=pos-stick
+	move=Vector2.ZERO if v.length()<radius*.2 else Vector2.from_angle(sector(v)*PI/4)
 
 func touch(index,pos,pressed,fight):
 	if not pressed:
@@ -44,9 +65,10 @@ func touch(index,pos,pressed,fight):
 			right_release=true
 		fingers.erase(index)
 		return
-	if pos.distance_to(stick)<=radius*1.25 and -1 not in fingers.values():
+	if pos.distance_to(stick)<=radius*1.35 and -1 not in fingers.values():
 		fingers[index]=-1
 		drag(pos)
+		if move: tapped(move)
 		return
 	var nearest=-1
 	var nearest_dist=INF
@@ -75,6 +97,7 @@ func handle(e,fight):
 		var code=e.physical_keycode
 		if e.pressed:
 			keys[code]=true
+			if code in KEY_DIRS: tapped(KEY_DIRS[code])
 			if fight and code==KEY_Q: punch=0
 			elif fight and code==KEY_Z: punch=2
 		else:
@@ -84,8 +107,14 @@ func handle(e,fight):
 			keys.erase(code)
 
 func sample():
-	var v=Vector2(int(KEY_D in keys)-int(KEY_A in keys),int(KEY_S in keys)-int(KEY_W in keys))
-	var cmd={move=move if move else v.limit_length(),hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release}
+	var v=Vector2.ZERO
+	for code in keys:
+		if code in KEY_DIRS: v+=KEY_DIRS[code]
+	v=v.sign().normalized()
+	var m=move if move else v
+	# Down arrow held (straight down, not a diagonal) as the punch goes: it goes to the body.
+	var cmd={move=m,hand=punch,block=2 in fingers.values() or KEY_R in keys,hold_right=1 in fingers.values() or KEY_E in keys,release_right=right_release,low=m.y>.6 and absf(m.x)<.45,double=double}
 	punch=-1
 	right_release=false
+	double=Vector2.ZERO
 	return cmd

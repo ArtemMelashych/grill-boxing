@@ -60,7 +60,14 @@ func choose(i,k):
 	pair[i].profile=roster[picks[i]]
 	changed.emit()
 
+var foul_pending=-1
+var foul_victim=-1
+var foul_t=0.0
+var dq=false
+
 func reset(recover=false):
+	foul_pending=-1
+	if not recover: dq=false
 	demo_slot=-1
 	slide=0.0
 	var old=pair
@@ -102,7 +109,7 @@ func begin(recover=false):
 
 func pause():
 	if phase=="pause": begin()
-	elif phase in ["count","fight","break","ko","down"]:
+	elif phase in ["count","fight","break","ko","down","foul"]:
 		prior=phase
 		phase="pause"
 		changed.emit()
@@ -135,6 +142,12 @@ func notify(kind,b,strong):
 				pop="ЗАМАХ СБИТ!"
 				pop_until=now+.9
 		"rope": cheer=.67
+		"foul": foul_pending=b.id
+		"shove":
+			shake=maxf(shake,.05)
+			status="ТОЛЧОК"
+			notice=.5
+			last_action=now
 		"block":
 			shake=.026
 			freeze=.029
@@ -164,6 +177,7 @@ func notify(kind,b,strong):
 				freeze=.008+impact*(.016 if strong else .006)
 			cheer=1.0
 			status="ХУК СБОКУ" if b.flank else ["ЛЕВЫЙ ПРЯМОЙ","ПРАВЫЙ ХУК","АППЕРКОТ"][b.strike]
+			if a.low_attack: status=["ПРЯМОЙ В КОРПУС","ХУК В КОРПУС","АППЕРКОТ В КОРПУС"][b.strike]
 			if a.combo_name: status=a.combo_name+"!"
 			if a.combo>1: status+="   КОМБО ×"+str(a.combo)
 			notice=.59
@@ -175,6 +189,64 @@ func notify(kind,b,strong):
 			shake=.12*b.landing_energy if b.knockdown_fall else .136
 			cheer=1.65
 	event.emit(kind,b,strong)
+
+# Low blow: gong, the clock stops, the offender is sent off to a neutral distance while the
+# victim doubles over, hops it off on his heels, then raises a glove; gong again and they go on.
+# First foul a warning, the second one disqualifies.
+const FOUL_TIME=5.3
+func start_foul(v):
+	var o=pair[1-v.id]
+	foul_pending=-1
+	o.fouls+=1
+	for a in pair:
+		a.cancel_hands()
+		a.clinch_t=-1.0
+		a.clinch_role=0
+	phase="foul"
+	foul_victim=v.id
+	foul_t=0.0
+	pop="ФОЛ!"
+	cheer=1.3
+	freeze=.06
+	shake=maxf(shake,.08)
+	var who=label(o.id)
+	if o.fouls==1: status="Удар ниже пояса  ·  предупреждение: "+who
+	else: status="Второй удар ниже пояса  ·  дисквалификация: "+who
+	notice=FOUL_TIME
+	last_action=now
+	changed.emit()
+	event.emit("gong",null,false)
+	event.emit("foul",v,true)
+
+func foul_tick():
+	foul_t+=DT
+	var v=pair[foul_victim]
+	var o=pair[1-foul_victim]
+	var t=foul_t
+	v.groin=Boxer.curve(t/.22)*(1-.6*Boxer.curve((t-3.0)/1.3))*(1-Boxer.curve((t-4.2)/.6))
+	v.bounce=.06*absf(sin(t*9.5))*Boxer.curve((t-3.0)/.3)*(1-Boxer.curve((t-4.1)/.3))
+	v.glove_up=Boxer.curve((t-4.35)/.35)*(1-Boxer.curve((t-FOUL_TIME+.15)/.15))
+	var away=o.pos-v.pos
+	var step=away.normalized()*.8 if away.length()<2.6 else Vector2.ZERO
+	var idle={move=Vector2.ZERO,hand=-1,block=false}
+	var inputs=[idle,idle]
+	inputs[o.id]={move=step,hand=-1,block=false}
+	simulate(inputs)
+	if o.fouls>=2 and t>2.2:
+		dq=true
+		finish(v.id,false)
+		return
+	if t>=FOUL_TIME:
+		v.groin=0.0
+		v.bounce=0.0
+		v.glove_up=0.0
+		phase="fight"
+		pop="БОЙ!"
+		pop_until=now+.8
+		cheer=.9
+		status=""
+		changed.emit()
+		event.emit("gong",null,false)
 
 # The player taps to get up: each tap fills the bar, which slowly drains.
 func mash(i):
@@ -471,6 +543,9 @@ func tick(inputs):
 			notice-=DT
 			if notice<=0: status=""
 			simulate(inputs)
+			if foul_pending>=0:
+				start_foul(pair[foul_pending])
+				return
 			if remaining<=10 and remaining+DT>10: event.emit("endtime",null,false)
 			if remaining>12 and now-last_action>9:
 				last_action=now
@@ -504,6 +579,8 @@ func tick(inputs):
 					changed.emit()
 					event.emit("gong",null,false)
 					event.emit("bell",null,true)
+		"foul":
+			foul_tick()
 		"break":
 			wait-=DT
 			break_t+=DT

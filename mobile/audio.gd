@@ -118,6 +118,10 @@ func event(kind,b,strong):
 				fx("power",.69,-10)
 			else: fx("land")
 		"clinch": fx("block")
+		"shove": fx("block",.72)
+		"foul":
+			fx("power",1.4)
+			say("hurt",true)
 		"knockdown":
 			if not b.knockdown_fall: fx("land")
 			say("hurt",true)

@@ -13,6 +13,10 @@ const FOLLOW=[.15,.45,.72]
 # Super hook: chance per decision to start loading one, and the rest between tries.
 const SUPER=[.05,.07,.09]
 const SUPER_REST=[14.0,10.0,7.0]
+# How often a punch goes to the body, and how keen he is to shove off a fighter crowding him.
+const BODY=[.14,.22,.28]
+const SHOVE=[.0,.22,.38]
+var tap=Vector2.ZERO
 const Boxer=preload("res://boxer.gd")
 var level=1
 var whiff_seen=-1.0
@@ -163,9 +167,13 @@ func sample(game):
 		elif me.attack<0:
 			movement=across*.54 if edge or rng.randf()<.55 else -axis*.35
 			blocking=dist<1.97 and rng.randf()<DEFEND[level]*.65
+		if blocking and dist<1.55 and me.energy>20 and rng.randf()<SHOVE[level]: tap=axis
+		elif me.energy<18 and dist<1.6 and level>0 and rng.randf()<.25: tap=-axis
 		if edge and movement.dot(me.pos)>0: movement=across
 		movement=movement.limit_length()*PACE[level]
-	return {move=movement,hand=hand,block=blocking}
+	var cmd={move=movement,hand=hand,block=blocking,low=hand>=0 and rng.randf()<BODY[level],double=tap}
+	tap=Vector2.ZERO
+	return cmd
 
 # Holding the super hook: keep a little room while it loads, step in once it is ready, throw it
 # in range (or anyway if it has been held too long). A hit that breaks the wind-up ends the try.
