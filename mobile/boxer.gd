@@ -1251,11 +1251,25 @@ func resolve(b,c,now,emit):
 			b.wig_lost=true
 			b.wig_gone=false
 			b.wig_pick=-1.0
-			# Kicked up and off to the side of his line of travel; it lands after the flight.
+			# Kicked up and off to the side, but always onto open canvas well inside the ropes
+			# and clear of both fighters: only a shove later can put it out of the ring.
 			var lateral=b.dir.orthogonal()
 			if lateral.dot(b.pos)>0: lateral=-lateral
-			var edge=ROPE-Vector2.ONE*.78
-			b.wig_pos=(b.pos-b.dir*1.48+lateral*1.55).clamp(-edge,edge)
+			var edge=LIMIT-Vector2(WIG_R+.75,WIG_R+.45)
+			var best=Vector2.ZERO
+			var best_room=-INF
+			for k in 8:
+				var side=lateral if k<4 else -lateral
+				var reach=[1.55,1.15,.8,1.9][k%4]
+				var spot=(b.pos-b.dir*1.2+side*reach).clamp(-edge,edge)
+				var room=minf(spot.distance_to(b.pos)-b.profile.body_radius,spot.distance_to(pos)-profile.body_radius)-WIG_R
+				if room>.35:
+					best=spot
+					break
+				if room>best_room:
+					best_room=room
+					best=spot
+			b.wig_pos=best
 			b.wig_vel=Vector2.ZERO
 			b.wig_land=now+1.23
 		b.damage[int(hard)]+=1.32 if hard else 1.0

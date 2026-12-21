@@ -481,6 +481,38 @@ func wig_tests():
 				check(not g.pair[1-striker].wig_lost,"wig restored for rematch")
 
 # The wig on the canvas: shoved by bodies (never overlapped), lost past the ropes, picked up by the pickle.
+# Knocked off anywhere, even against the ropes or in a corner, it lands inside the ring.
+func wig_landing_tests():
+	var landed=0
+	for spot in [Vector2(3.3,1.5),Vector2(-3.3,-1.5),Vector2(3.4,-1.6),Vector2(0,1.7),Vector2(-3.5,0),Vector2(0,0)]:
+		for facing in [1.0,-1.0]:
+			var g=Bout.new()
+			g.rng.seed=99
+			g.choose(0,0)
+			g.choose(1,1)
+			g.begin()
+			g.phase="fight"
+			var a=g.pair[0]
+			var v=g.pair[1]
+			v.pos=spot
+			a.pos=spot-Vector2(1.66*facing,0)
+			a.dir=Vector2(facing,0)
+			v.dir=-a.dir
+			for i in 255:
+				var inputs=[frame(),frame()]
+				inputs[0].hold_right=i>=52 and i<195
+				if i==195:
+					inputs[0].hand=1
+					inputs[0].release_right=true
+				g.tick(inputs)
+			landed+=int(v.wig_lost)
+			if not v.wig_lost: continue
+			for i in 240:
+				if g.phase!="fight": break
+				g.tick([frame(),frame()])
+			check(not v.wig_gone and absf(v.wig_pos.x)<v.LIMIT.x and absf(v.wig_pos.y)<v.LIMIT.y,["wig lands in the ring",spot,facing,v.wig_pos])
+	check(landed>=8,["supers that knocked the wig off",landed])
+
 func wig_floor_tests():
 	var g=Bout.new()
 	g.choose(0,0)
@@ -578,6 +610,7 @@ func language_tests():
 func _initialize():
 	wig_tests()
 	wig_floor_tests()
+	wig_landing_tests()
 	ring_tests()
 	auto_release_tests()
 	bot_foul_tests()
