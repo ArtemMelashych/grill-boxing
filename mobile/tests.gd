@@ -444,6 +444,28 @@ func auto_release_tests():
 	for i in 5: g.tick([frame(),frame()])
 	check(g.pair[0].attack<0,"release after the auto throw does nothing")
 
+func language_tests():
+	var L=preload("res://i18n.gd")
+	var was=L.lang
+	L.cache.clear()
+	L.lang="en"
+	check(L.t("НАЧАТЬ БОЙ")=="START FIGHT","English button")
+	check(L.t("Л")=="L" and L.t("П")=="R","short pad labels only as whole words")
+	check(L.t("ГОРЧИЦА берёт раунд  ·  +24 здоровья")=="MUSTARD takes the round  ·  +24 health","status with a name")
+	check(L.t("ТРОЙКА!   КОМБО ×3")=="THREE!   COMBO ×3","combo call")
+	check(L.t("ГОРЯЧАЯ ТРОЙКА")=="HOT THREE","signature in capitals")
+	check(L.t("Сосиска")=="Sausage","fighter name in title case")
+	check(L.t("РАУНД  2 / 3")=="ROUND  2 / 3","round counter")
+	# Every line the game writes must come out without Cyrillic in English.
+	var left=[]
+	for phrase in L.PHRASES: if L.t(phrase).to_lower()!=L.t(phrase).to_lower().to_ascii_buffer().get_string_from_ascii() and RegEx.create_from_string("[а-яё]").search(L.t(phrase).to_lower()): left.append(phrase)
+	check(left.is_empty(),"all phrases translated "+str(left))
+	L.lang="ru"
+	L.cache.clear()
+	check(L.t("НАЧАТЬ БОЙ")=="НАЧАТЬ БОЙ","Russian unchanged")
+	L.lang=was
+	L.cache.clear()
+
 func _initialize():
 	auto_release_tests()
 	bot_foul_tests()
@@ -497,5 +519,6 @@ func _initialize():
 	for n in 600: counted.tick(idle)
 	check(counted.phase=="end" and counted.winner==0,"normal finisher KO")
 	knockdown_tests()
+	language_tests()
 	print(total," checks, ",failures," failures")
 	quit(int(failures>0))

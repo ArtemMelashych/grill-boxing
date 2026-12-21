@@ -7,6 +7,7 @@ const Hud=preload("res://hud.gd")
 const Controls=preload("res://controls.gd")
 const Bot=preload("res://bot.gd")
 const NetPlay=preload("res://netplay.gd")
+const I18n=preload("res://i18n.gd")
 var game=Bout.new()
 var arena=Arena.new()
 var sound=Sound.new()
@@ -61,7 +62,7 @@ func _ready():
 	add_child(hud)
 	hud.setup(self)
 	room_input=LineEdit.new()
-	room_input.placeholder_text="Код комнаты (3–16 символов)"
+	room_input.placeholder_text=I18n.t("Код комнаты (3–16 символов)")
 	room_input.max_length=16
 	room_input.virtual_keyboard_enabled=true
 	room_input.virtual_keyboard_show_on_focus=true
@@ -86,6 +87,13 @@ func _ready():
 	bind_bout()
 	settings.load("user://boxing.cfg")
 	level=clampi(settings.get_value("game","level",1),0,2)
+	# Sound, commentary and referee stay as the player left them.
+	# The commentary is recorded in Russian, so in English it starts off and stays one tap away.
+	sound.commentary=bool(settings.get_value("game","commentary",not I18n.english()))
+	arena.referee_enabled=bool(settings.get_value("game","referee",true))
+	game.referee_enabled=arena.referee_enabled
+	arena.referee.visible=arena.referee_enabled
+	if not bool(settings.get_value("game","sound",true)): sound.mute()
 	# Start the updated build in the preferred HD look once; retain the player's choice afterward.
 	var graphics_version=int(settings.get_value("game","graphics_version",0))
 	var low=bool(settings.get_value("game","low",false)) if graphics_version>=2 else false
@@ -245,6 +253,11 @@ func action(key):
 			if key.begins_with("level"): level=int(key.right(1))
 	if key.begins_with("pick"):
 		sound.fx("block",1.22)
+	if key in ["sound","comment","referee"]:
+		settings.set_value("game","sound",sound.on)
+		settings.set_value("game","commentary",sound.commentary)
+		settings.set_value("game","referee",arena.referee_enabled)
+		settings.save("user://boxing.cfg")
 	if key=="quality" or key.begins_with("level"):
 		sound.fx("beep",1.0+level*.24)
 		settings.set_value("game","low",arena.low)
@@ -336,7 +349,9 @@ func _process(dt):
 	if network.in_bout and flow_screen=="bout" and not network.host and game.phase!="pause" and packet_at and Time.get_ticks_msec()-packet_at>30000:
 		abort_online("Соперник не отвечает")
 	room_input.visible=flow_screen=="connect" and not network.active
-	arena.online_budget(network.in_bout,game.phase,dt)
+	# The frame-rate guard backs the HD extras off on a phone that cannot hold 60 fps,
+	# in a bout against the bot as well as online.
+	arena.online_budget(network.in_bout or not network.active,game.phase,dt)
 	if game.phase!="pause":
 		arena.update(game,dt,sound)
 		update_vision(dt)
