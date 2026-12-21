@@ -818,6 +818,37 @@ func constrain_referee():
 		if inward<0: fighter.vel-=normal*inward
 		fighter.pos=fighter.pos.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 
+# The wig lying on the canvas: walked into, it is shoved along (it never goes through a body);
+# shoved past the ropes it is gone; the owner walking into it stops to pick it up.
+var referee_last=Vector2.ZERO
+func move_wig(p):
+	if not p.wig_lost or p.wig_gone or p.wig_pick>=0 or now<p.wig_land: return
+	if p.pos.distance_to(p.wig_pos)<p.profile.body_radius+Boxer.WIG_R+.14 and p.can_pick():
+		p.wig_pick=0.0
+		return
+	var bodies=[]
+	for f in pair: bodies.append([f.pos,f.vel,f.profile.body_radius])
+	if referee_enabled:
+		var ref=Vector2(referee_x,referee_z)
+		bodies.append([ref,(ref-referee_last)/Boxer.DT,.32])
+		referee_last=ref
+	for body in bodies:
+		var off:Vector2=p.wig_pos-body[0]
+		var clear=body[2]+Boxer.WIG_R
+		if off.length()>=clear: continue
+		var n=off.normalized() if off.length()>.001 else Vector2.RIGHT
+		p.wig_pos=body[0]+n*clear
+		var shove=maxf(0.0,body[1].dot(n))
+		if p.wig_vel.dot(n)<shove*1.3+.25: p.wig_vel+=n*(shove*1.3+.25-p.wig_vel.dot(n))
+	p.wig_pos+=p.wig_vel*Boxer.DT
+	p.wig_vel*=exp(-Boxer.DT*3.2)
+	for i in 2:
+		if absf(p.wig_pos[i])>Boxer.ROPE[i]-.08:
+			p.wig_gone=true
+			p.wig_land=now
+			p.wig_out=p.wig_vel.normalized() if p.wig_vel.length()>.05 else Vector2(signf(p.wig_pos.x),0) if i==0 else Vector2(0,signf(p.wig_pos.y))
+			return
+
 func start_clinch(a,b,axis):
 	# Better stamina and strength decide who gets the brief two-handed shove.
 	var score_a=a.energy+a.profile.power*18.0
@@ -840,6 +871,7 @@ func start_clinch(a,b,axis):
 func simulate(inputs):
 	for i in 2: pair[i].advance(pair[1-i],inputs[i],now,notify)
 	constrain()
+	for p in pair: move_wig(p)
 	for a in pair:
 		a.footwork(notify)
 		var other=pair[1-a.id]

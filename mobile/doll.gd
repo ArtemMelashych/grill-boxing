@@ -708,6 +708,38 @@ var wig_start:Transform3D
 var wig_end:Vector3
 var wig_time:float
 var wig_round:int
+var wig_spin:=0.0
+var wig_clock:=0.0
+# How it lies, like a dropped helmet: 0 crown up, 1 upside down, 2 on its side (and rolls).
+var wig_pts:=PackedVector3Array()
+var wig_mode:=0
+var wig_roll:=0.0
+var wig_spin_v:=0.0
+var wig_tilt:=Vector2.ZERO
+var wig_tilt_v:=Vector2.ZERO
+var wig_speed:=0.0
+var wig_shoves:=0
+var wig_flip:=-1.0
+var wig_from:=Basis()
+
+func wig_rand(n:int) -> float:
+	return fposmod(sin(float(n)*12.9898+id*78.233)*43758.5453,1.0)
+
+func wig_pick_mode(n:int) -> int:
+	var r=wig_rand(n)
+	return 0 if r<.4 else (1 if r<.7 else 2)
+
+func wig_basis(mode:int) -> Basis:
+	var base=Basis()
+	if mode==1: base=Basis(Vector3.RIGHT,PI)
+	elif mode==2: base=Basis(Vector3.BACK,PI*.5)*Basis(Vector3.UP,wig_roll)
+	return Basis(Vector3.UP,wig_spin)*Basis.from_euler(Vector3(wig_tilt.x,0.0,wig_tilt.y))*base
+
+# Height of its origin that puts the lowest point of the shell on the canvas.
+func wig_height(b:Basis) -> float:
+	var low=INF
+	for q in wig_pts: low=minf(low,(b*q).y)
+	return -low+.004
 
 func put_wig(body):
 	for part in body.find_children("*","MeshInstance3D",false,false):
@@ -729,6 +761,10 @@ func put_wig(body):
 	wig.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # self-shadow striped it (acne)
 	body.add_child(wig)
 	wig_home=wig.transform
+	# A few hundred points of the shell, to sit it on the canvas in any orientation.
+	var faces=wig.mesh.get_faces()
+	var step=maxi(1,faces.size()/240)
+	for i in range(0,faces.size(),step): wig_pts.append(faces[i]*wig.scale)
 	stem.name="Stem"
 	stem.transform=wig_home
 	var dry=StandardMaterial3D.new()
@@ -746,34 +782,106 @@ func update_wig(a,game):
 			wig.show()
 			stem.hide()
 		return
+	var size=wig_home.basis.get_scale()
 	if not wig.top_level:
 		wig_start=wig.global_transform
 		wig.top_level=true
 		stem.show()
+		wig.show()
 		wig_time=game.now
 		wig_round=game.round_no
-		# Kick it up and off to the side of the fighter's line of travel.
-		var lateral=a.dir.orthogonal()
-		if lateral.dot(a.pos)>0: lateral=-lateral
-		var edge=B.ROPE-Vector2.ONE*.78
-		var target=(a.pos-a.dir*1.48+lateral*1.55).clamp(-edge,edge)
-		wig_end=B.xyz(target,.253)
+		wig_clock=game.now
+		# Where and how it ends up is drawn from the moment it fell: the same on every screen.
+		var seed=int(a.wig_land*120.0)
+		wig_mode=wig_pick_mode(seed)
+		wig_spin=TAU*wig_rand(seed+1)
+		wig_roll=TAU*wig_rand(seed+2)
+		wig_spin_v=0.0
+		wig_tilt=Vector2.ZERO
+		wig_tilt_v=Vector2.ZERO
+		wig_speed=0.0
+		wig_shoves=0
+		wig_flip=-1.0
 	# Seconds clear the loose prop from the canvas between rounds.
 	if game.round_no!=wig_round:
 		wig.hide()
 		return
+	var dt=clampf(game.now-wig_clock,0.0,.1)
+	wig_clock=game.now
 	var t=game.now-wig_time
-	if t>1.3 and wig.global_position.is_equal_approx(wig_end): return
-	var u=B.sat(t/.92)
-	var hop=B.sat((t-.92)/.31)
-	var pos=wig_start.origin.lerp(wig_end,u)
-	pos.y+=5.82*u*(1-u)+.51*hop*(1-hop)
-	var roll=(2*id-1)*1.0
-	var orient=wig_start.basis.orthonormalized()
-	orient=orient.slerp(Basis.from_euler(Vector3(.5,.78*roll,0.0)),B.curve(u))
-	orient=Basis(Vector3.UP,roll*TAU*(1.0-(1-u)*(1-u)))*orient
-	orient=orient*Basis(Vector3.RIGHT,-TAU*B.curve(u)+.14*sin(TAU*hop)*(1-hop))
-	wig.global_transform=Transform3D(orient.scaled(wig_home.basis.get_scale()),pos)
+	if game.now<a.wig_land:
+		# Kicked up and off to the side, tumbling down into the way it will lie.
+		var rest=wig_basis(wig_mode)
+		var lying=B.xyz(a.wig_pos,wig_height(rest))
+		var roll=(2*id-1)*1.0
+		var u=B.sat(t/.92)
+		var hop=B.sat((t-.92)/.31)
+		var pos=wig_start.origin.lerp(lying,u)
+		pos.y+=5.82*u*(1-u)+.51*hop*(1-hop)
+		var orient=wig_start.basis.orthonormalized().slerp(rest,B.curve(u))
+		orient=Basis(Vector3.UP,roll*TAU*(1.0-(1-u)*(1-u)))*orient
+		orient=orient*Basis(Vector3.RIGHT,-TAU*B.curve(u)+.14*sin(TAU*hop)*(1-hop))
+		wig.global_transform=Transform3D(orient.scaled(size),pos)
+		return
+	# On the canvas: shoves set it rocking and spinning, on its side it rolls,
+	# and a hard one can turn it over onto another face.
+	var v=B.xyz(a.wig_vel,0)
+	var speed=a.wig_vel.length()
+	if speed-wig_speed>.5 and a.wig_pick<0:
+		wig_shoves+=1
+		var n=int(a.wig_land*120.0)+wig_shoves*7
+		var push=a.wig_vel.normalized()
+		wig_spin_v+=(wig_rand(n)-.5)*9.0*speed
+		wig_tilt_v+=Vector2(push.y,-push.x)*2.6*speed
+		if wig_flip<0.0 and speed>1.1 and wig_rand(n+3)<.45:
+			wig_from=wig_basis(wig_mode)
+			var next=wig_pick_mode(n+4)
+			wig_mode=next if next!=wig_mode else (wig_mode+1)%3
+			wig_flip=0.0
+	wig_speed=speed
+	wig_spin+=wig_spin_v*dt
+	wig_spin_v*=exp(-dt*(1.5 if wig_mode==1 else 3.0))
+	var stiff=38.0 if wig_mode==1 else (70.0 if wig_mode==0 else 110.0)
+	wig_tilt_v+=(-stiff*wig_tilt-(2.2 if wig_mode==1 else 4.5)*wig_tilt_v)*dt
+	wig_tilt+=wig_tilt_v*dt
+	wig_tilt=wig_tilt.limit_length(.5)
+	if wig_mode==2:
+		# Rolling on its side: turns about its crown axis as it travels across it.
+		var crown=wig_basis(2)*Vector3.UP
+		wig_roll+=(Vector3.UP.cross(v)/.3).dot(crown)*dt
+	var orient=wig_basis(wig_mode)
+	var lying=B.xyz(a.wig_pos,wig_height(orient))
+	if wig_flip>=0.0:
+		wig_flip+=dt
+		var u=B.curve(wig_flip/.42)
+		orient=wig_from.slerp(orient,u)
+		lying.y=wig_height(orient)+.32*sin(PI*u)
+		if wig_flip>=.42: wig_flip=-1.0
+	if a.wig_gone:
+		# Under the bottom rope and off the edge of the ring.
+		var g=game.now-a.wig_land
+		if g>1.1:
+			wig.hide()
+			return
+		var tumble=Basis(B.xyz(a.wig_out.orthogonal(),0).normalized(),-5.0*maxf(0.0,g-.12))
+		var pos=B.xyz(a.wig_pos+a.wig_out*(1.4*g),lying.y-6.0*maxf(0.0,g-.12)*maxf(0.0,g-.12))
+		wig.global_transform=Transform3D((tumble*orient).scaled(size),pos)
+		return
+	var pos=lying
+	var p=a.wig_pick
+	if p>=B.PICK[1]:
+		# Up off the canvas in both gloves, over the head, then pulled down on.
+		var home:Transform3D=wig.get_parent().global_transform*wig_home
+		var above=home.origin+Vector3.UP*.42
+		if p<B.PICK[2]:
+			var u=B.curve((p-B.PICK[1])/(B.PICK[2]-B.PICK[1]))
+			pos=lying.lerp(above,u)
+			orient=orient.slerp(home.basis.orthonormalized(),u)
+		else:
+			var u=B.curve((p-B.PICK[2])/(B.PICK[3]-B.PICK[2]))
+			pos=above.lerp(home.origin,u)
+			orient=home.basis.orthonormalized()
+	wig.global_transform=Transform3D(orient.scaled(size),pos)
 
 func setup_winter_hat(body):
 	for part in body.find_children("*", "MeshInstance3D", false, false):
@@ -1192,11 +1300,16 @@ func draw(a,game,jaw):
 	# Knockdown: down on one knee, bent over. Hanging: slumped back against the ropes.
 	var kn=(B.curve(a.kneel) if game.rising or a.face_down else B.drive_curve(a.kneel))*(1.0-fall if a.face_down else 1.0)
 	var hg=B.curve(a.hang_w)*(1-maxf(kn,fall))
-	var drop=.25*kn+.17*hg+.29*slump
+	var pick=a.wig_pick
+	if pick>=0.0:
+		kn=maxf(kn,B.curve(pick/B.PICK[0])*(1.0-B.curve((pick-B.PICK[1])/(B.PICK[2]-B.PICK[1]))))
+	# Pulling the wig on presses him down a little.
+	var squash=.1*sin(PI*B.sat((pick-B.PICK[2]-.1)/(B.PICK[4]-B.PICK[2]-.1))) if pick>=B.PICK[2] else 0.0
+	var drop=.25*kn+.17*hg+.29*slump+squash
 	var rn=a.rope_n*hg
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
-	stars.visible=fall>.5 or a.broken>0 or (kn>.6 and a.defeat<=0 and a.groin<=0) or a.lost>0
+	stars.visible=fall>.5 or a.broken>0 or (kn>.6 and a.defeat<=0 and a.groin<=0 and a.wig_pick<0) or a.lost>0
 	# Over the head: a face-down fall puts the head on the far side (-fd), a back fall on +fd.
 	stars.position=B.xyz(base+fd*fall*(-1.3 if a.face_down else 1.57),(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
@@ -1546,6 +1659,10 @@ func draw(a,game,jaw):
 		if kn:
 			# One glove propped on the front knee, the other down on the canvas.
 			glove=glove.lerp(B.xyz(base+d*.72+side*.05,.57) if j else B.xyz(base+d*.22+side*s*.52,.2),kn)
+		if a.wig_pick>=0.0 and wig:
+			# Both gloves out to the wig, holding it either side all the way onto the head.
+			var hands=B.curve(a.wig_pick/B.PICK[0])*(1.0-B.curve((a.wig_pick-B.PICK[3])/(B.PICK[4]-B.PICK[3])))
+			glove=glove.lerp(wig.global_position+B.xyz(side*s*.3,.04),hands)
 		if clinch_blend>0.0:
 			if a.clinch_role==1:
 				var push_hand=B.xyz(base+d*.59+d.orthogonal()*s*.24,1.08)

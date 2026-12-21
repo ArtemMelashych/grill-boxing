@@ -480,6 +480,46 @@ func wig_tests():
 				g.begin()
 				check(not g.pair[1-striker].wig_lost,"wig restored for rematch")
 
+# The wig on the canvas: shoved by bodies (never overlapped), lost past the ropes, picked up by the pickle.
+func wig_floor_tests():
+	var g=Bout.new()
+	g.choose(0,0)
+	g.choose(1,1)
+	g.begin()
+	g.phase="fight"
+	g.referee_enabled=false
+	var p=g.pair[1]
+	var s=g.pair[0]
+	p.pos=Vector2(-3.5,-1.6)
+	s.pos=Vector2(0,0)
+	p.wig_lost=true
+	p.wig_pos=Vector2(1.2,0)
+	p.wig_land=g.now
+	var overlap=false
+	for i in 600:
+		g.tick([frame(Vector2.RIGHT),frame()])
+		if not p.wig_gone and s.pos.distance_to(p.wig_pos)<s.profile.body_radius+p.WIG_R-.02: overlap=true
+		if p.wig_gone: break
+	check(not overlap,"wig is shoved, never walked through")
+	check(p.wig_gone and p.wig_lost,"wig shoved off the ring")
+	g=Bout.new()
+	g.choose(0,0)
+	g.choose(1,1)
+	g.begin()
+	g.phase="fight"
+	g.referee_enabled=false
+	p=g.pair[1]
+	g.pair[0].pos=Vector2(-3.5,-1.6)
+	p.pos=Vector2(.5,0)
+	p.wig_lost=true
+	p.wig_pos=Vector2(1.9,0)
+	p.wig_land=g.now
+	var started=false
+	for i in 480:
+		g.tick([frame(),frame(Vector2.RIGHT)])
+		started=started or p.wig_pick>=0
+	check(started and not p.wig_lost and p.wig_pick<0,"pickle picks his wig up and puts it on")
+
 func ring_tests():
 	var doll=preload("res://doll.gd")
 	var boxer=Bout.new().pair[0]
@@ -537,6 +577,7 @@ func language_tests():
 
 func _initialize():
 	wig_tests()
+	wig_floor_tests()
 	ring_tests()
 	auto_release_tests()
 	bot_foul_tests()

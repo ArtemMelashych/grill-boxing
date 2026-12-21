@@ -142,6 +142,17 @@ func energy_limit() -> float:
 var damage := [0.0,0.0]
 var received := 0
 var wig_lost := false
+# The knocked-off wig on the canvas (ring x,z): fighters and the referee shove it about,
+# past the ropes it drops off the ring, and the pickle picks it up when he walks into it.
+const WIG_R := .36
+# Picking it up: knee down and reach, grab, rise with it, pull it on (wig back on), done.
+const PICK := [.3,.48,.9,1.1,1.42]
+var wig_pos := Vector2.ZERO
+var wig_vel := Vector2.ZERO
+var wig_land := 0.0   # when it lands (or, once gone, when it went over the edge)
+var wig_gone := false
+var wig_out := Vector2.ZERO
+var wig_pick := -1.0
 var score := 0.0
 var wins := 0
 var guard := 0.0
@@ -292,10 +303,14 @@ func _init(index,data,old=null):
 		damage=old.damage.duplicate()
 		received=old.received
 		wig_lost=old.wig_lost
+		wig_gone=wig_lost   # the seconds cleared it off the canvas in the break
 		wins=old.wins
 		fouls=old.fouls
 	energy=energy_limit()
 	pose(0,1.97)
+
+func can_pick() -> bool:
+	return wig_pick<0 and attack<0 and stun<=0 and stagger<=0 and rock_left<=0 and lost<=0 and hang<=0 and hp>0 and not floored and clinch_t<0 and not spin_active and rope_drive_timer<=0.0 and not charging_right
 
 func cancel_hands():
 	attack=-1
@@ -363,6 +378,23 @@ func advance(b,input,now,emit):
 			var k=STAGGER_KNEE-stagger
 			kneel=curve(k/.3)*(1-curve((k-(STAGGER_KNEE-.65))/.6))
 		if stagger<=0: kneel=0.0
+	if wig_pick>=0:
+		if stun>0 or stagger>0 or rock_left>0 or lost>0 or hang>0 or floored or hp<=0:
+			# Knocked off the job: whatever he was holding drops in front of him.
+			if wig_lost and wig_pick>PICK[1]:
+				wig_pos=(pos+dir*(profile.body_radius+WIG_R+.05)).clamp(-LIMIT,LIMIT)
+				wig_vel=Vector2.ZERO
+			wig_pick=-1.0
+		else:
+			wig_pick+=DT
+			if wig_pick<PICK[1]: dir=dir.slerp(pos.direction_to(wig_pos),1.0-exp(-DT*16.0)).normalized()
+			if wig_lost and wig_pick>=PICK[3]: wig_lost=false
+			if wig_pick>=PICK[4]: wig_pick=-1.0
+			input={move=Vector2.ZERO,hand=-1,block=false}
+			queued=-1
+			charging_right=false
+			charge_w=0.0
+			vel=vel.move_toward(Vector2.ZERO,DT*12)
 	var previous_t=t
 	var move:Vector2=input.move
 	if clinch_t>=0.0:
@@ -1215,7 +1247,17 @@ func resolve(b,c,now,emit):
 				b.super_times=[]
 				b.knock_down(dir,maxi(h,1),impulse,true)
 		b.received+=1
-		if charged and b.profile.model_index==1: b.wig_lost=true
+		if charged and b.profile.model_index==1 and not b.wig_lost:
+			b.wig_lost=true
+			b.wig_gone=false
+			b.wig_pick=-1.0
+			# Kicked up and off to the side of his line of travel; it lands after the flight.
+			var lateral=b.dir.orthogonal()
+			if lateral.dot(b.pos)>0: lateral=-lateral
+			var edge=ROPE-Vector2.ONE*.78
+			b.wig_pos=(b.pos-b.dir*1.48+lateral*1.55).clamp(-edge,edge)
+			b.wig_vel=Vector2.ZERO
+			b.wig_land=now+1.23
 		b.damage[int(hard)]+=1.32 if hard else 1.0
 		b.stun=.233 if hard else .142
 		b.hurt=now
