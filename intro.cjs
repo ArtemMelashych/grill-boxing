@@ -86,11 +86,23 @@ const content=`
    <g id="phone" stroke="#fff4d8"><rect x="20" y="11" width="24" height="42" rx="5" fill="#101426"/><path d="M29 48h6" stroke-width="2.5"/></g>
    <path d="M34 4A28 28 0 0 1 60 28m-7-5 7 6 3-9M30 60A28 28 0 0 1 4 36m7 5-7-6-3 9" stroke="#ffca40"/>
   </svg>
-  Поверните телефон горизонтально
+ <span id="turn-text">Поверните телефон горизонтально</span>
  </div>
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
+// Russian for browsers set to Russian or Ukrainian, English for everyone else (?lang=en|ru to check).
+window.grillEN=(()=>{
+ const asked=new URLSearchParams(location.search).get('lang');
+ const code=(asked||navigator.language||'').toLowerCase();
+ return !/^(ru|uk)\\b/.test(code);
+})();
+if(window.grillEN){
+ document.documentElement.lang='en';
+ document.getElementById('phase').textContent='Loading';
+ document.getElementById('rail').setAttribute('aria-label','Loading the game');
+ document.getElementById('turn-text').textContent='Turn your phone sideways';
+}
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
 window.grillTurn=()=>window.grillViewport.turned;
 // Some mobile browsers report the new orientation before the viewport has settled.
@@ -157,7 +169,7 @@ function reportProgress(current,total){
  pct.textContent=value+'%';
  fill.style.width=value+'%';
  rail.setAttribute('aria-valuenow',value);
- if(value===100)phaseText.textContent='Готовим ринг';
+ if(value===100)phaseText.textContent=window.grillEN?'Preparing the ring':'Готовим ринг';
 }
 function dismiss(){
  reportProgress(1,1);
@@ -186,7 +198,7 @@ function failed(error){
  splash.classList.add('failed');
  const msg=document.getElementById('status-notice');
  msg.style.display='block';
- msg.textContent='Не удалось загрузить игру. Обновите страницу.\\n'+String(error?.message||error);
+ msg.textContent=(window.grillEN?'The game failed to load. Reload the page.':'Не удалось загрузить игру. Обновите страницу.')+'\\n'+String(error?.message||error);
 }
 </script>
 <script>

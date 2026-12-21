@@ -46,6 +46,14 @@ body{background:#101428;overscroll-behavior:none}
 <script>
 (()=>{
  const btn=document.getElementById('screen'),root=document.documentElement;
+ if(window.grillEN){
+  const help=document.getElementById('help');
+  help.querySelector('strong').textContent='Play without the Safari bars';
+  const p=help.querySelectorAll('p');
+  p[0].textContent='On iPhone, open this page in Safari, tap Share and choose Add to Home Screen. Turn on Open as Web App if you see that switch.';
+  p[1].textContent='Tap Add and start the game from the new icon.';
+  help.querySelector('button').textContent='Got it';
+ }
  if(navigator.maxTouchPoints&&document.fullscreenEnabled&&!matchMedia('(display-mode:fullscreen)').matches){
   window.addEventListener('pointerup',async e=>{
    if(!e.isTrusted||btn.contains(e.target)||document.fullscreenElement)return;
@@ -68,7 +76,7 @@ body{background:#101428;overscroll-behavior:none}
  };
  function update(){
   const active=!!(document.fullscreenElement||document.webkitFullscreenElement);
-  btn.title=active?'Выйти из полного экрана':'На весь экран';
+  btn.title=window.grillEN?(active?'Exit full screen':'Full screen'):(active?'Выйти из полного экрана':'На весь экран');
   btn.setAttribute('aria-label',btn.title);
   btn.querySelector('path').setAttribute('d',active?'M9 3V9H3M21 9H15V3M15 21V15H21M3 15H9V21':'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15');
  }
