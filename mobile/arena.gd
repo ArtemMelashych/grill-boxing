@@ -183,23 +183,60 @@ func sync_fans():
 				count+=1
 		batch[0].visible_instance_count=count
 
+# Per-device budget. Ignore the 30 Hz menus, app switches and isolated long
+# frames. Keep lighting, gameplay, UI resolution and the saved preset intact.
+var budget_level=0
+var budget_elapsed=0.0
+var budget_frames=0
+var stable_windows=0
+var slow_windows=0
+
+func online_budget(online,phase,dt):
+	if not online:
+		if budget_level:
+			budget_level=0
+			quality(low)
+		budget_frames=0
+		budget_elapsed=0.0
+		slow_windows=0
+		stable_windows=0
+		return
+	if phase not in ["count","fight","down","foul"] or dt>.18: return
+	budget_elapsed+=dt
+	budget_frames+=1
+	if budget_elapsed<.85: return
+	var fps=budget_frames/budget_elapsed
+	budget_elapsed=0.0
+	budget_frames=0
+	slow_windows=slow_windows+1 if fps<53 else 0
+	stable_windows=stable_windows+1 if fps>=59 else 0
+	var before=budget_level
+	if slow_windows>=2 and budget_level<2:
+		budget_level+=1
+	elif stable_windows>=15 and budget_level>0 and phase=="count":
+		budget_level-=1
+	if before!=budget_level:
+		slow_windows=0
+		stable_windows=0
+		quality(low)
+
 func quality(enabled):
 	low=enabled
 	# The atlas is global in Godot; resize it with the graphics preset and keep mobile economy low.
-	RenderingServer.directional_shadow_atlas_set_size(1024 if low else 2048,true)
+	RenderingServer.directional_shadow_atlas_set_size(1024 if low or budget_level else 2048,true)
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
 	key.shadow_enabled=true
 	key.shadow_blur=1.4 if low else 1.85
 	key.shadow_opacity=1.0 if low else .91
-	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low else Viewport.MSAA_2X
+	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low or budget_level>=2 else Viewport.MSAA_2X
 	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
 	key.light_energy=.82 if not low else .53
 	rim.light_color=Color("c7d9ff") if not low else Color("d4e4ff")
 	rim.light_energy=.38 if not low else .27
 	world_env.ambient_light_color=Color("aab8d2") if not low else Color("c4b8a5")
 	world_env.ambient_light_energy=.29 if not low else .22
-	for d in dolls: d.shadow_casters(not low)
-	for i in crowd.size(): crowd[i].node.visible=not low or i%2==0
+	for d in dolls: d.shadow_casters(not low and budget_level<2)
+	for i in crowd.size(): crowd[i].node.visible=(not low and budget_level<2) or i%2==0
 	resize()
 
 func resize():
@@ -211,8 +248,8 @@ func resize():
 	bg.mesh.size=Vector2(w,w/ratio)
 	var pixels=maxf(1,size.x*size.y)
 	# A slight bilinear upscale softens the 3D image without filtering the HUD.
-	var scale_limit=1.0 if low else .94
-	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)/pixels),.42,scale_limit)
+	var scale_limit=(1.0 if low else .94)*[1.0,.90,.80][budget_level]
+	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
 
 func fx(kind,b,strong):
 	if kind!="hit": return
@@ -307,7 +344,7 @@ func update(game,dt,sound):
 			var basis=Basis.looking_at(heading,Vector3.RIGHT if absf(heading.y)>.98 else Vector3.UP).scaled_local(q.size) if alive else Basis.from_scale(Vector3.ZERO)
 			mm.set_instance_transform(i,Transform3D(basis,q.pos))
 	if warm_left>0: warm_up()
-	var update_fans=now-last_fans>=(.065 if low else .029)
+	var update_fans=now-last_fans>=(.065 if low or budget_level else .029)
 	for i in crowd.size():
 		if not update_fans: break
 		var c=crowd[i]

@@ -336,6 +336,7 @@ func _process(dt):
 	if network.in_bout and flow_screen=="bout" and not network.host and game.phase!="pause" and packet_at and Time.get_ticks_msec()-packet_at>30000:
 		abort_online("Соперник не отвечает")
 	room_input.visible=flow_screen=="connect" and not network.active
+	arena.online_budget(network.in_bout,game.phase,dt)
 	if game.phase!="pause":
 		arena.update(game,dt,sound)
 		update_vision(dt)
@@ -388,6 +389,8 @@ func online_start_received():
 	fresh.online=true
 	fresh.referee_enabled=arena.referee_enabled
 	fresh.reset()
+	for i in 2: fresh.pair[i].pose(0,fresh.pair[1-i].profile.head_height)
+	arena.last_fans=-1.0
 	game=fresh
 	hud.game=game
 	sound.game=game
