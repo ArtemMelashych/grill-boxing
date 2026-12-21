@@ -16,6 +16,7 @@ var styles={}
 var font=ThemeDB.fallback_font
 const CHEF=preload("res://chef.png")
 const Boxer=preload("res://boxer.gd")
+const I18n=preload("res://i18n.gd")
 var bold=FontVariation.new()
 var compact=false
 # Opacity for what is being drawn: the top bars ease to half once the bout is on, the pad is at half.
@@ -23,6 +24,36 @@ var fade=1.0
 var top_alpha=1.0
 var fight_time=0.0   # seconds the bout has been on, for the slow fade of the top bars
 var top_clock=0
+# Frame-rate readout beside the round clock: frames in the last second, coloured by the
+# slowest single frame in it, so a short hitch shows even when the average looks fine.
+var fps_frames=0
+var fps_window=0
+var fps_last=0
+var fps_worst=0
+var fps_shown=60
+var fps_slowest=0.0
+
+func sample_fps():
+	var us=Time.get_ticks_usec()
+	if fps_last: fps_worst=maxi(fps_worst,us-fps_last)
+	fps_last=us
+	fps_frames+=1
+	if not fps_window: fps_window=us
+	if us-fps_window>=1000000:
+		fps_shown=roundi(fps_frames*1e6/(us-fps_window))
+		fps_slowest=fps_worst/1000.0
+		fps_frames=0
+		fps_worst=0
+		fps_window=us
+
+func draw_fps(cx,y):
+	# Green: smooth. Yellow: a frame over 25 ms in the last second. Red: under 50 fps or a frame over 50 ms.
+	var col=Color("5be37a")
+	if fps_slowest>25.0: col=GOLD
+	if fps_shown<50 or fps_slowest>50.0: col=Color("ff675c")
+	panel(Rect2(cx-34,y+3,68,62),INK,15,Color("ffffff33"),1)
+	txt(str(mini(fps_shown,999)),cx,y+26,26,col)
+	txt("FPS",cx,y+50,13,LIGHT)
 
 func a(c):
 	return Color(c.r,c.g,c.b,c.a*fade)
@@ -59,9 +90,11 @@ func swipe(d):
 	game.slide=d*1.7
 
 func ltxt(s,x,y,sz,c=MILK,heavy=true):
+	s=I18n.t(s)
 	draw_string(bold if heavy else font,Vector2(x,y+sz*.34).round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,c)
 
 func rtxt(s,x,y,sz,c=MILK):
+	s=I18n.t(s)
 	ltxt(s,x-bold.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x,y,sz,c)
 
 func draw_select():
@@ -182,12 +215,14 @@ func panel(rect,color,r=14,border=Color.TRANSPARENT,stroke=0):
 	draw_style_box(styles[key],rect)
 
 func txt(s,x,y,sz,c=MILK,heavy=true,outline=0):
+	s=I18n.t(s)
 	var face=bold if heavy else font
 	var p=Vector2(x-face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x*.5,y+sz*.34).round()
 	if outline: draw_string_outline(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,outline,a(Color("14172c")))
 	draw_string(face,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,a(c))
 
 func btn(action,s,x,y,w,h,fill=INK,c=MILK,sz=19,active=false):
+	s=I18n.t(s)
 	var rect=Rect2(x-w/2,y-h/2,w,h)
 	panel(rect,fill,mini(15,int(h*.31)),MILK if active else Color("ffffff44"),2 if active else 1)
 	var face=bold
@@ -351,6 +386,7 @@ var warm=2
 
 func _draw():
 	if not app: return
+	sample_fps()
 	if warm>0 and game.phase=="intro":
 		warm-=1
 		if warm==0:
@@ -433,6 +469,7 @@ func draw_frame():
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down","foul"]:
+		draw_fps(x-144,y)
 		if app.network.in_bout and app.network.pause_used:
 			panel(Rect2(x+114,y+3,60,62),Color("20263b99"),15,Color("ffffff33"),1)
 			txt("II",x+144,y+34,26,Color("ffffff77"))

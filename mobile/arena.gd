@@ -15,6 +15,9 @@ var outside
 var last_fans=-1.0
 var ropes=[]
 var low=false
+# Phones (apps and phone browsers) skip the HD extras that cost the most per pixel: 2x MSAA
+# roughly doubled the frame time and the wider shadow blur adds more. Desktops keep both.
+var phone=OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 var referee_enabled=true
 var tv=0.0   # 0..1 pre-fight push-in
 var focus=Vector3(0,1.95,0)
@@ -226,9 +229,9 @@ func quality(enabled):
 	RenderingServer.directional_shadow_atlas_set_size(1024 if low or budget_level else 2048,true)
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
 	key.shadow_enabled=true
-	key.shadow_blur=1.4 if low else 1.85
+	key.shadow_blur=1.4 if low or phone else 1.85
 	key.shadow_opacity=1.0 if low else .91
-	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low or budget_level>=2 else Viewport.MSAA_2X
+	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low or phone or budget_level>=2 else Viewport.MSAA_2X
 	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
 	key.light_energy=.82 if not low else .53
 	rim.light_color=Color("c7d9ff") if not low else Color("d4e4ff")

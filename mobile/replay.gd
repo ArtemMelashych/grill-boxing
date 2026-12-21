@@ -14,6 +14,7 @@ var received=0
 var buffering=true
 var stalls=0
 var corrections=0
+var drift_fields=0   # fields a checkpoint had to change: 0 while the guest stays in step
 var fields={}
 
 func command_row(c):
@@ -71,7 +72,9 @@ func restore(game,encoded):
 		var keys=keys_for(obj)
 		for j in keys.size():
 			var value=rows[i+1][j]
-			if obj.get(keys[j])!=value: obj.set(keys[j],value)
+			if obj.get(keys[j])!=value:
+				obj.set(keys[j],value)
+				drift_fields+=1
 	if phase!=game.phase: game.changed.emit()
 	return true
 

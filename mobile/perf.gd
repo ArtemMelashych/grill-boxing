@@ -28,6 +28,8 @@ var results={}
 
 func _initialize():
 	app=load("res://main.tscn").instantiate()
+	# Budgets are for a phone: measure the phone graphics path.
+	app.arena.phone=true
 	root.add_child(app)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(),true)
 	RenderingServer.frame_post_draw.connect(frame_done)
