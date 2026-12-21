@@ -513,6 +513,40 @@ func wig_landing_tests():
 			check(not v.wig_gone and absf(v.wig_pos.x)<v.LIMIT.x and absf(v.wig_pos.y)<v.LIMIT.y,["wig lands in the ring",spot,facing,v.wig_pos])
 	check(landed>=8,["supers that knocked the wig off",landed])
 
+# The bot goes for his own wig and puts it back on.
+func wig_bot_tests():
+	var bot=preload("res://bot.gd").new()
+	bot.reset(1,7)
+	var g=Bout.new()
+	g.choose(0,0)
+	g.choose(1,1)
+	g.begin()
+	g.phase="fight"
+	var p=g.pair[1]
+	g.pair[0].pos=Vector2(-3.0,1.5)
+	p.pos=Vector2(2.5,-1.2)
+	p.wig_lost=true
+	p.wig_pos=Vector2(1.5,-.4)
+	p.wig_land=g.now
+	for i in 900:
+		g.tick([frame(),bot.sample(g)])
+		if not p.wig_lost: break
+	check(not p.wig_lost,"bot fetches his wig lying close by")
+	# Far off he leaves it be.
+	g=Bout.new()
+	g.choose(0,0)
+	g.choose(1,1)
+	g.begin()
+	g.phase="fight"
+	p=g.pair[1]
+	g.pair[0].pos=Vector2(3.0,1.5)
+	p.pos=Vector2(2.5,-1.2)
+	p.wig_lost=true
+	p.wig_pos=Vector2(-3.0,1.0)
+	p.wig_land=g.now
+	for i in 120: g.tick([frame(),bot.sample(g)])
+	check(p.wig_lost and p.wig_pick<0,"bot leaves a far wig alone")
+
 func wig_floor_tests():
 	var g=Bout.new()
 	g.choose(0,0)
@@ -610,6 +644,7 @@ func language_tests():
 func _initialize():
 	wig_tests()
 	wig_floor_tests()
+	wig_bot_tests()
 	wig_landing_tests()
 	ring_tests()
 	auto_release_tests()

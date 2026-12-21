@@ -90,6 +90,15 @@ func sample(game):
 	if charging:
 		var reply=load_super(game,me,foe)
 		if reply: return reply
+	# His wig is lying close by and there is a moment (the other one is not attacking and is
+	# either not right on him or busy: stunned, staggering, on the ropes): step over and pick it up
+	# (he does on reaching it). Far away, or under attack, he just fights on.
+	if me.wig_lost and not me.wig_gone and game.now>=me.wig_land and me.wig_pick<0 and not me.charging_right:
+		var busy=foe.stun>0 or foe.stagger>0 or foe.hang>0 or foe.lost>0 or foe.floored
+		var moment=foe.attack<0 and not foe.charging_right and (busy or me.pos.distance_to(foe.pos)>1.6)
+		if moment and me.pos.distance_to(me.wig_pos)<1.8:
+			return {move=me.pos.direction_to(me.wig_pos),hand=-1,block=false}
+	if me.wig_pick>=0: return {move=Vector2.ZERO,hand=-1,block=false}
 	if me.attack<0 or me.contact<0: followed=false
 	elif me.contact>=0 and not followed and foe.hp>0:
 		followed=true
