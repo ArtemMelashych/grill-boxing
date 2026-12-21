@@ -94,6 +94,14 @@ func limb(is_arm,geo):
 const EYE_SHADER=preload("res://eye.gdshader")
 const SWELL_SHADER=preload("res://swelling.gdshader")
 static var ball:SphereMesh
+const LID_SHADER=preload("res://lid.gdshader")
+const PUPIL_SHADER=preload("res://pupil.gdshader")
+# Eyelid skin per model: sausage, pickle, squash, shawarma.
+const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.92,.74,.48)]
+# Live expression per eye, eased toward the target each frame:
+# upper lid closure, its tilt, lower lid closure, brow lift, brow angle.
+var expr=[[.2,0.0,0.0,0.0,-.06],[.2,0.0,0.0,0.0,-.06]]
+var expr_time=0.0
 
 # Average the normals of coincident vertices: the baked face parts were flat-shaded and showed facets up close.
 static func smooth(mi:MeshInstance3D):
@@ -115,7 +123,7 @@ static func smooth(mi:MeshInstance3D):
 	mi.mesh=out
 
 # Rounder eyes, blood-filling whites, shaded swellings and a glossy cut instead of flat low-poly parts.
-func upgrade(parts):
+func upgrade(parts,k=0):
 	if not ball:
 		ball=SphereMesh.new()
 		ball.radius=.5
@@ -141,6 +149,38 @@ func upgrade(parts):
 		for m in meshes.slice(1): m.set_meta("rest",m.position)
 		parts["pupils"+str(j)]=meshes.slice(1)
 		parts["eye_w"+str(j)]=meshes[0].scale.x
+		# Eyelids: an upper and a lower shell on the eyeball that swing shut over it.
+		# The iris sticks out of the white, so it is clipped where a lid covers it.
+		# Iris, pupil and highlight become one painted iris (saves two draws per eye).
+		var iris=meshes[1]
+		var dot_=meshes[2]
+		var spark=meshes[3]
+		var pm=ShaderMaterial.new()
+		pm.shader=PUPIL_SHADER
+		pm.set_shader_parameter("iris",iris.get_active_material(0).albedo_color)
+		pm.set_shader_parameter("pupil",dot_.get_active_material(0).albedo_color)
+		pm.set_shader_parameter("rough",iris.get_active_material(0).roughness)
+		pm.set_shader_parameter("pupil_r",Vector2(dot_.scale.x/iris.scale.x,dot_.scale.y/iris.scale.y)*.5)
+		var at=(spark.position-iris.position)
+		pm.set_shader_parameter("spark",Vector4(at.x/iris.scale.x,at.y/iris.scale.y,.5*spark.scale.x/iris.scale.x,.5*spark.scale.y/iris.scale.y))
+		iris.material_override=pm
+		dot_.hide()
+		spark.hide()
+		parts["pupils"+str(j)]=[iris]
+		var holder=Node3D.new()
+		holder.scale=meshes[0].scale*Vector3(1.07,1.07,1.4)
+		eye.add_child(holder)
+		var skin=ShaderMaterial.new()
+		skin.shader=LID_SHADER
+		skin.set_shader_parameter("skin",LID_SKIN[k])
+		var lid=MeshInstance3D.new()
+		lid.mesh=ball
+		lid.material_override=skin
+		lid.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(lid)
+		parts["lidroot"+str(j)]=holder
+		# Thicker brows, as in the reference sheet.
+		parts["brow"+str(j)].scale=Vector3(.98,1.35,1.1)
 		# The baked lids were flat discs stretched in y; a soft mound around the eye reads as a real shiner.
 		var socket=parts["socket"+str(j)]
 		for m in socket.find_children("*","MeshInstance3D",false,false): m.hide()
@@ -277,7 +317,8 @@ func _init(pack,i,geo):
 		var parts={}
 		for key in ["Face","nose","mouth","Beard" if k==1 else "Ribbon","e0","e1","brow0","brow1","socket0","socket1","cut0","cut1","bruise0","bruise1"]:
 			parts[key]=body.find_child(key+tag,true,false)
-		upgrade(parts)
+		upgrade(parts,k)
+		parts.nose.visible=false   # no noses on anyone (Artem, 2026-12-21)
 		faces.append(parts)
 		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
@@ -634,6 +675,16 @@ func draw(a,game,jaw):
 	var look=Vector2(clampf(.09*d.x-.16*turn+shake*.6+.05*sin(now*.9+id*3),-.3,.3),clampf(-.4*kn-.38*bow+.08*sin(now*.7+id),-.4,.3))
 	if a.lost>0: look=look.lerp(Vector2(cos(now*11),sin(now*11))*.32,B.sat(a.lost*4))   # eyes rolling round
 	if a.strike==2: body.rotate_object_local(Vector3.RIGHT,-.235*pain*(1-fall))
+	# Expressions from Artem's sheet: fighting, surprised, confident smirk, shouting, exhausted.
+	var dt=clampf(now-expr_time,0.0,.1)
+	expr_time=now
+	var fighting=game.phase in ["fight","intro","count","down","break","foul"]
+	var angry=B.sat((.55 if fighting else .25)+.3*a.guard+.5*a.ext)
+	var tired=B.sat(1.15*fatigue-.2+a.defeat+.8*kn+.6*hg+.7*bow+B.sat(a.stagger*2.0))
+	var smug=B.sat(maxf(1.0-(now-a.last_hit-.2)/1.1 if now>=a.last_hit else 0.0,maxf(a.victory,a.deny)))*(1-pain)
+	var shout=B.sat(1.4*a.wind+a.charge_w)
+	var shock=B.sat(1.3*pain+a.groin)
+	var shut=maxf(maxf(wince*.95,fall*.94*(1-B.sat(a.lost*4))),0.0)
 	hull=body.transform
 	hull_kind=k
 	for j in 2:
@@ -644,11 +695,36 @@ func draw(a,game,jaw):
 		# Low blow: eyes crossed and bulging up.
 		var eye_look=look+Vector2(-s*.3,.12)*a.groin
 		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(eye_look.x,eye_look.y,0)*f["eye_w"+str(j)]*.5
-		eye.scale.y=clampf(1-.6*swell-.2*a.guard-.11*fatigue-.14*a.wind-.87*wince-.91*blink-.88*fall-.45*kn-.3*hg-.7*bow+.25*a.groin,.065,1.2)
+		# Swelling narrows the eye itself; the lids take over every other kind of closing.
+		eye.scale.y=clampf(1-.6*swell+.25*a.groin,.3,1.3)
+		# Target: [upper lid, lid tilt (+ = inner corner down), lower lid, brow lift, brow angle].
+		var want=[.2,0.0,0.0,0.0,-.06]
+		for pose in [[tired,[.56,-.22,.18,.016,-.32]],[angry,[.36,.3,.06,-.008,.14]],
+				[smug,[.52,.12,.1,-.006,.18] if j==id%2 else [.28,.3,.04,.036,-.16]],
+				[shout,[.4,.42,.25,-.014,.24]],[shock,[0.0,0.0,0.0,.05,-.24]]]:
+			for n in 5: want[n]=lerpf(want[n],pose[1][n],pose[0])
+		var live=expr[j]
+		var ease=1.0-exp(-dt*14.0)
+		for n in 5: live[n]=lerpf(live[n],want[n],ease)
+		# A swollen eye keeps its lids where they are: they no longer blink or close.
+		var hold=B.curve(B.sat((trauma-1.65)/3.0)*injury)
+		var lid_up=lerpf(maxf(live[0],maxf(blink,shut)),.38,hold)
+		var lid_tilt=lerpf(live[1],0.0,hold)*(1-shut)
+		var lid_low=lerpf(maxf(live[2],.35*maxf(blink,shut)),.12,hold)
+		var holder=f["lidroot"+str(j)]
+		var up_basis=Basis(Vector3.BACK,s*lid_tilt)*Basis(Vector3.RIGHT,lerpf(-1.48,1.62,lid_up))
+		var low_basis=Basis(Vector3.BACK,-s*lid_tilt*.4)*Basis(Vector3.RIGHT,-lerpf(-1.48,1.5,lid_low))*Basis(Vector3.RIGHT,PI)
+		var lid=holder.get_child(0)
+		lid.set_instance_shader_parameter("up_pole",up_basis*Vector3.UP)
+		lid.set_instance_shader_parameter("low_pole",low_basis*Vector3.UP)
+		var top_plane=holder.global_transform*Plane(up_basis*Vector3.UP,0.0)
+		var low_plane=holder.global_transform*Plane(low_basis*Vector3.UP,0.0)
+		for m in f["pupils"+str(j)]:
+			m.set_instance_shader_parameter("top_cut",Vector4(top_plane.normal.x,top_plane.normal.y,top_plane.normal.z,top_plane.d))
+			m.set_instance_shader_parameter("low_cut",Vector4(low_plane.normal.x,low_plane.normal.y,low_plane.normal.z,low_plane.d))
 		var brow=f["brow"+str(j)]
-		brow.position.y=1.273+.028*eye.scale.y+.046*pain-.026*a.wind
-		brow.rotation.z=s*(.17*a.guard-.56*pain-.28*fatigue+.17*a.ext-.7*a.groin)
-		brow.position.y+=.035*a.groin
+		brow.position.y=1.318+live[3]-.03*hold
+		brow.rotation.z=s*live[4]
 		var socket=f["socket"+str(j)]
 		socket.visible=swell>.02
 		# Upper lid droops over the eye and the lower one bulges as the swelling grows.

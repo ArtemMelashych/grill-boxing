@@ -82,6 +82,8 @@ func _init(root: Node3D):
 				dark.metallic_specular=0.0
 				dark.roughness=1.0
 				mesh.set_surface_override_material(surface,dark)
+	# No noses on anyone (Artem, 2026-12-21).
+	for part in root.find_children("Nose","MeshInstance3D",true,false): part.visible=false
 	build_spine()
 	# Only the roll throws a shadow: legs, face, hands and whistle are small or under it,
 	# and each caster costs a draw per shadow pass.
