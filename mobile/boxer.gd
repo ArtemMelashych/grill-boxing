@@ -86,6 +86,22 @@ var bounce=0.0         # hopping on his heels while he gets over it
 var glove_up=0.0       # glove raised: ready to go on
 var victory=0.0        # 0..1 winner: one glove punched up to the sky
 var bow_w=0.0          # 0..1 winner bowing to the crowd
+# Sick after a long run of lefts: lefts landed on him in a row, doubled over with a glove held
+# out (0..1), heaving (0..1), wiping his mouth with the right glove (0..1 across).
+var jabbed := 0
+var supered := 0   # super hooks landed on him in a row
+var jabbed_at := -10.0
+var sick := 0.0
+var spread := 0.0   # 0..1 feet planted wide (bracing himself)
+var face_to := Vector2.ZERO   # when set, he turns to face this way instead of the opponent
+var rope_hand := -1  # the glove propped on a rope while he is sick
+var rope_rest := Vector3.ZERO
+var reel := 0.0   # 0..1 reeling back first: swaying side to side, knees buckling
+var retch := 0.0
+var wipe := 0.0
+# The referee holding this winner's glove up (0..1), and which one: 1 right, -1 left.
+var held_up := 0.0
+var held_side := 1
 var defeat=0.0         # 0..1 loser: down on one knee, a glove propped on the canvas, head hanging
 var deny=0.0           # 0..1 the offender strolls about with one glove up, waving it: "no, no, nothing happened"
 var shove_t=0.0        # both hands out, pushing the opponent off
@@ -531,7 +547,9 @@ func advance(b,input,now,emit):
 		var steering=queued>=0 or attack>=0 or gait>.45
 		var rate=10.0 if steering else (1.1 if stun else (1.55 if blocking else 3.1))
 		var follow=23.0 if steering else (1.43 if blocking else 2.55)
-		if lost>0:
+		if face_to!=Vector2.ZERO:
+			dir=dir.rotated(clampf(dir.angle_to(face_to),-1.6*DT,1.6*DT)).normalized()
+		elif lost>0:
 			# Facing anywhere but the opponent: a drift, a sway, or a full drunken turn.
 			var spin=[1.9+1.4*sin(now*3.3),1.6*sin(now*5.0),5.6][lost_kind]
 			dir=dir.rotated(spin*DT*signf(sin(id+1.0))).normalized()
@@ -733,7 +751,7 @@ func footwork(emit):
 	var sink_goal=step_sink_depth*sin(PI*pow(step_sink,.7)) if step_sink<1.0 else 0.0
 	sink_off=lerpf(sink_off,sink_goal,1.0-exp(-DT/.09))
 	if rock_left>0: return
-	var stride=dir*(.292+.046*guard)+dir.orthogonal()*.2
+	var stride=dir*(.292+.046*guard)*(1.0-.7*spread)+dir.orthogonal()*(.2+.2*spread)
 	var targets=[pos-stride+vel*.085,pos+stride+vel*.085]
 	if active<0:
 		var i=next
@@ -887,6 +905,17 @@ func pose(now,target_height):
 	if groin>0:
 		bend+=.4*groin   # doubled over
 		flex-=.27*groin
+	if reel>0:
+		# The same slow groggy sway as a fighter out of breath and low on health, only heavier,
+		# and the knees sagging now and then.
+		var phase=now*2.6+id*2.2
+		bend+=reel*(.06+.26*sin(phase*.83+.9))
+		flex-=reel*(.09+.05*cos(phase*2-.45)+.1*pow(absf(sin(now*2.1)),4))
+	if sick>0:
+		# Bent over once, face to the canvas; each heave a smooth push down and back up.
+		var sway=retch*sin(now*8.5)
+		bend+=curve(sick)*(.62+.07*retch+.012*sway)
+		flex-=curve(sick)*(.08+.03*retch)
 	flex+=bounce
 	if shove_t>0: bend+=.1*sin(PI*(1-shove_t/SHOVE))
 	# Weight onto the landing foot: quick sink, slower rise.
@@ -898,6 +927,7 @@ func pose(now,target_height):
 	var u_rock=1.0-rock_left/ROCK_WINDOW
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
 	rock_turn=unsteady*sin(17*u_rock)*.23
+	if reel>0: rock_turn+=reel*.36*sin(now*2.6+id*2.2-.6)   # swaying from side to side, slowly
 	if exhaustion>0:
 		var sway=exhaustion*(1-guard)*(1-.85*ext)*(1-charge_w)
 		var phase=now*3.35+id*2.2
@@ -1023,14 +1053,34 @@ func pose(now,target_height):
 		# The right glove thrust up high and pumped; the left out in front, shaking with joy.
 		var k=curve(victory)
 		var base_h=profile.head_height-1.97
-		var pump=.07*sin(now*9)
-		fists[1]=fists[1].lerp(xyz(pos+dir*.3-dir.orthogonal()*.45,2.45*profile.stature+base_h+pump),k)
+		var wave=sin(now*5.5)
+		fists[1]=fists[1].lerp(xyz(pos+dir*.3-dir.orthogonal()*(.45+.2*wave),2.45*profile.stature+base_h-.05*absf(wave)),k)
 		fists[0]=fists[0].lerp(xyz(pos+dir*(profile.body_radius+.22)+dir.orthogonal()*.3,1.3*profile.stature+base_h+.05*sin(now*9+1.3)),k*.8)
 	if bow_w>0:
 		# Arms hang down by his sides as he bows.
 		var k=curve(bow_w)
 		head+=xyz(dir*.2,-.3)*k
 		for i in 2: fists[i]=fists[i].lerp(xyz(pos+dir*(.3+.35*k)-dir.orthogonal()*(2*i-1)*.42,.95*profile.stature+profile.head_height-1.97-.15*k),k)
+	if sick>0:
+		# Legs wide, one glove propped on the rope beside him, the other on his knee;
+		# the head drops further at each heave.
+		var k=curve(sick)
+		var base_h=profile.head_height-1.97
+		var free=1-rope_hand if rope_hand>=0 else 1
+		if rope_hand>=0: fists[rope_hand]=fists[rope_hand].lerp(rope_rest+Vector3(0,.012*sin(now*2.3),0),k)
+		var knee_side=-dir.orthogonal()*(2*free-1)
+		fists[free]=fists[free].lerp(xyz(pos+dir*.3+knee_side*.24,.62*profile.stature+base_h+.04*retch),k)
+		head+=xyz(dir*(.2+.05*retch),-.33-.07*retch+.008*retch*sin(now*8.5))*k
+	if wipe>0:
+		# Back up straight, the right glove drawn across his mouth from one side to the other.
+		var across=-dir.orthogonal()
+		var mouth=head+xyz(dir*.24,-.1)
+		fists[1]=fists[1].lerp(mouth+xyz(across*lerpf(.3,-.26,curve(wipe)),.02*sin(PI*wipe)),sin(PI*wipe))
+	if held_up>0:
+		# The referee has his glove and holds it high: the winner.
+		var k=curve(held_up)
+		var i=1 if held_side>0 else 0
+		fists[i]=fists[i].lerp(xyz(pos+dir*.08-dir.orthogonal()*held_side*(.4 if wig_lost or profile.model_index!=1 else .58),2.38*profile.stature+profile.head_height-1.97),k)
 	if defeat>0:
 		# Down on one knee, head hanging: one glove propped on the canvas, the other resting on the knee.
 		var kn=curve(defeat)
@@ -1185,11 +1235,29 @@ func resolve(b,c,now,emit):
 			b.stun=.43
 		chain=[]
 		combo=0
+		b.jabbed=0   # a blocked one breaks the run
+		b.supered=0
 		if parry:
 			stun=.235
 			vel-=dir*.68
 		emit.call("block",b,parry)
 	else:
+		# Lefts landing on him one after another, with no answer: six in a row and he is sick.
+		# Or two super hooks landed on him in a row.
+		jabbed=0
+		supered=0
+		if charged:
+			b.supered+=1
+			b.jabbed=0
+		else:
+			b.supered=0
+			if h==0: b.jabbed=b.jabbed+1 if now-b.jabbed_at<1.6 else 1
+			else: b.jabbed=0
+		b.jabbed_at=now
+		if b.jabbed>=6 or b.supered>=2:
+			b.jabbed=0
+			b.supered=0
+			emit.call("sick",b,true)
 		chain=chain+[h] if now-last_hit<CHAIN_GAP else [h]
 		combo=chain.size()
 		combo_name=""
@@ -1242,7 +1310,8 @@ func resolve(b,c,now,emit):
 			b.head_rock+=2.6 if charged else (1.0 if hard else .55)
 			if charged: b.super_times.append(now)
 			b.super_times=b.super_times.filter(func(x): return now-x<12.0)
-			if b.knockdowns<2 and (b.head_rock>=ROCK_DOWN or b.super_times.size()>=2):
+			# Two supers straight after each other make him sick instead (see below).
+			if b.knockdowns<2 and (b.head_rock>=ROCK_DOWN or (b.super_times.size()>=2 and not (charged and b.supered>=1))):
 				b.head_rock=0.0
 				b.super_times=[]
 				b.knock_down(dir,maxi(h,1),impulse,true)

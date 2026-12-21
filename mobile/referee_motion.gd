@@ -12,6 +12,7 @@ const HAND_R=.14                 # mitten radius
 const ROLL_TOP=2.36
 
 var model: Node3D
+var wigs=[]   # [world centre, radius] of each wig in the ring, set by the arena every frame
 var joints={}
 var rest={}
 var model_rest={}
@@ -186,6 +187,17 @@ func bend(p:Vector3)->Vector3:
 func torso_point(point:Vector3)->Vector3:
 	return bend(point)
 
+# A mitten (model space, bent) pushed out of any wig, so it never sinks into the hair.
+func off_wigs(p:Vector3)->Vector3:
+	if wigs.is_empty(): return p
+	var to_world=model.global_transform
+	var w=to_world*p
+	for wig in wigs:
+		var off:Vector3=w-wig[0]
+		var keep=wig[1]+HAND_R
+		if off.length()<keep: w=wig[0]+(off.normalized() if off.length()>.001 else Vector3.UP)*keep
+	return to_world.affine_inverse()*w
+
 # Keep a point of the rest model outside the roll by at least margin.
 func outside(p:Vector3,margin:float)->Vector3:
 	if p.y<.5-margin or p.y>ROLL_TOP+margin: return p
@@ -317,10 +329,10 @@ func update(game,sound):
 	for part in attachments: part.transform=attachments[part]
 	var dt=clampf(game.now-elapsed,0,.05)
 	elapsed=game.now
-	var live=game.phase in ["fight","foul","down","ko","count"]
+	var live=game.phase in ["fight","foul","down","ko","count","sick"]
 	var changed=game.phase!=phase_before
 	if changed:
-		if game.phase in ["foul","down","ko","break","end"]:
+		if game.phase in ["foul","down","ko","break","end","sick"]:
 			signal_pending=true
 			signal_age=0.0
 		if game.phase in ["down","ko"]: count_clock=0.0
@@ -343,6 +355,31 @@ func update(game,sound):
 			if p.hp<=0: downed=p
 	var middle=(game.pair[0].pos+game.pair[1].pos)*.5
 	if downed: middle=downed.pos+(downed.fall_dir*.5 if game.fallen_lying(downed) else Vector2.ZERO)
+	# Sick man: watching him; deciding, a hand up; stopped, over to the winner to raise his glove.
+	var sick_man=null
+	var winner_man=null
+	var since_verdict=-1.0
+	var check=0.0
+	var stop_hand=0.0
+	var go_arm=0.0
+	var hold=0.0
+	if game.phase=="sick":
+		sick_man=game.pair[game.sick_victim]
+		winner_man=game.pair[1-game.sick_victim]
+		middle=sick_man.pos
+		since_verdict=game.sick_t2-game.sick_decide if game.sick_decide>=0 else -1.0
+		check=smoothstep(2.5,3.3,game.sick_t2)*(1.0-smoothstep(0.0,.3,since_verdict) if since_verdict>=0 else 1.0)
+		if game.sick_stop and since_verdict>=0:
+			stop_hand=smoothstep(0.0,.25,since_verdict)*(1-smoothstep(.95,1.25,since_verdict))
+			if since_verdict>1.0: middle=winner_man.pos
+			if game.sick_lift>=0: hold=smoothstep(0.0,.4,game.sick_t2-game.sick_lift)
+		elif since_verdict>=0:
+			go_arm=smoothstep(1.25,1.45,since_verdict)*(1-smoothstep(2.1,2.4,since_verdict))
+			middle=(game.pair[0].pos+game.pair[1].pos)*.5
+		# Whistle: a long blast as he stops it, a short one to send them back to boxing.
+		var before=since_verdict-dt
+		if game.sick_stop and before<.05 and since_verdict>=.05: sound.fx("whistle",.94,-10)
+		if not game.sick_stop and before<1.3 and since_verdict>=1.3: sound.fx("whistle",1.05,-11)
 	var pushing=game.phase=="down" and downed!=null and not game.separated
 	if pushing: middle=game.pair[1-downed.id].pos
 	var aim=Vector3(middle.x,1.3,middle.y)-model.position
@@ -383,6 +420,7 @@ func update(game,sound):
 	travel_velocity=travel_velocity.lerp(velocity,1-exp(-dt*7))
 	var local_acceleration=model.basis.inverse()*acceleration.limit_length(5.0)
 	var inspecting=smoothstep(.35,1.3,signal_age)*(1-smoothstep(2.7,3.8,signal_age)) if game.phase in ["foul"] else 0.0
+	inspecting=maxf(inspecting,check)
 	var target=Vector2(-.025*speed+.018*sin(game.now*2.2)-.035*surprise+.05*flinch+local_acceleration.z*.012,
 		-turn_lag*.12+sin(gait)*.065*speed+.018*sin(game.now*1.35)*(1-speed)-local_acceleration.x*.012)
 	var tilt=Vector2(model.rotation.x,model.rotation.z)
@@ -427,6 +465,7 @@ func update(game,sound):
 	if game.pair[0].attack>=0: watched=game.pair[0]
 	elif game.pair[1].attack>=0: watched=game.pair[1]
 	if downed: watched=downed
+	if sick_man: watched=winner_man if hold>0 or stop_hand>0 and since_verdict>1.0 else sick_man
 	var watch_position=Vector3(watched.pos.x,watched.profile.head_height*(.4 if downed else 1.0),watched.pos.y)
 	var look_direction=model.basis.inverse()*(watch_position-model.to_global(Vector3(0,1.9,.45))).normalized()
 	var look_target=Vector2(clampf(look_direction.x*.035,-.028,.028),clampf(look_direction.y*.03,-.022,.022))
@@ -479,12 +518,28 @@ func update(game,sound):
 				wrist=wrist.lerp(straight.lerp(bent,pump),kn)
 			else:
 				wrist=wrist.lerp(knees[0]+Vector3(-.04,.14,.1),kn)
+		if sick_man:
+			if side==1:
+				# Looking him over: a hand up in front of his face, fingers wagging "how many?".
+				var face=model.global_transform.affine_inverse()*Vector3(sick_man.head.x,sick_man.head.y,sick_man.head.z)
+				var near_face=Vector3(face.x*.55,clampf(face.y,1.0,1.7)+.04*sin(game.now*9),clampf(face.z*.55,.55,.95))
+				wrist=wrist.lerp(near_face,check)
+				# Stopping it: the hand straight up.
+				wrist=wrist.lerp(Vector3(side*.42,2.38+.03*sin(game.now*7),.2),stop_hand)
+				# Box on: arm straight out in front between them.
+				wrist=wrist.lerp(Vector3(.12,1.4,1.05),go_arm)
+			if hold>0:
+				# Holding the winner's glove up: the hand on his side goes to it.
+				var held=winner_man.fists[1 if winner_man.held_side>0 else 0]
+				var at=model.global_transform.affine_inverse()*held
+				if signf(at.x)==float(side) or (absf(at.x)<.05 and side==1):
+					wrist=wrist.lerp(at-Vector3(0,.1,0),hold)
 		# Both hands on the standing man's chest, walking him back.
 		var shove_w=push_w
 		wrist=wrist.lerp(Vector3(side*.26,1.3+.03*sin(game.now*7+side),.95+.05*sin(game.now*5)),shove_w)
 		wrist=wrist.lerp(Vector3(side*.22,1.76,.62),flinch)
 		wrist=outside(wrist,HAND_R)
-		arm(tag,side,torso_point(wrist))
+		arm(tag,side,off_wigs(torso_point(wrist)))
 		var blink=maxf(0,1-absf(fmod(game.now+.35,3.61)-.10)/.10)
 		var eye="Eye"+tag
 		joints[eye].basis=rest[eye].basis.scaled_local(Vector3(1+.16*surprise,1+(.22*surprise)-blink*.91,1))

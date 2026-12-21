@@ -66,6 +66,18 @@ func choose(i,k):
 # Easter egg: the chef peeks in from the bottom-right corner when a fighter lands his own signature combo twice in a row.
 var cameo=-100.0
 var foul_pending=-1
+# Sick from a run of lefts: who, how long it has run, when the referee decided and what.
+const SICK_HEAVES=[2.95,3.7,4.5,5.35,6.1,6.85]
+var sick_pending=-1
+var sick_victim=-1
+var sick_t=0.0
+var sick_decide=-1.0
+var sick_stop=false
+var sick_lift=-1.0
+var sick_lean=-1.0          # when he got to the ropes and bent over (sick_t)
+var sick_rope=Vector2.ZERO  # outward normal of the ropes he backs into
+var sick_at=Vector2.ZERO    # where he stands to lean on them
+var sick_t2=-100.0          # time since he bent over, offset so the old timeline holds
 var foul_victim=-1
 var foul_t=0.0
 var dq=false
@@ -82,6 +94,24 @@ var ref_side=0          # which way round the man who is down the referee walks:
 
 func move_referee():
 	var current=Vector2(referee_x,referee_z)
+	if phase=="sick":
+		# In front of the sick man; once he has stopped it, over beside the winner.
+		var v=pair[sick_victim]
+		var o=pair[1-sick_victim]
+		var lifting=sick_stop and sick_decide>=0 and sick_t2>sick_decide+1.1
+		var goal=lift_spot(o,v) if lifting else sick_spot(v)
+		var next=current.move_toward(goal,DT*3.4)
+		# Never through either of them: round the folded-over man's whole front.
+		var closest=Geometry2D.get_closest_point_to_segment(next,v.pos,v.pos+v.dir*.85*v.sick)
+		var off=next-closest
+		var keep=v.profile.body_radius+REF_BODY+.04   # a little over: he moves after the referee each tick
+		if off.length()<keep: next=closest+(off.normalized() if off.length()>.001 else Vector2.UP)*keep
+		next=keep_off(next,o,o.profile.body_radius+(REF_BODY if lifting else .9))
+		next=next.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+		referee_speed=current.distance_to(next)/DT
+		referee_x=next.x
+		referee_z=next.y
+		return
 	# Before the bell: behind the two fighters, in the middle, facing the camera.
 	if phase=="count":
 		var spot=Vector2((pair[0].pos.x+pair[1].pos.x)*.5,-1.65)
@@ -234,6 +264,7 @@ func referee_clearance(clearance):
 
 func reset(recover=false):
 	foul_pending=-1
+	sick_pending=-1
 	if not recover:
 		dq=false
 		cameo=-100.0
@@ -281,7 +312,7 @@ func begin(recover=false):
 
 func pause():
 	if phase=="pause": begin()
-	elif phase in ["count","fight","break","ko","down","foul"]:
+	elif phase in ["count","fight","break","ko","down","foul","sick"]:
 		prior=phase
 		phase="pause"
 		changed.emit()
@@ -328,6 +359,7 @@ func notify(kind,b,strong):
 		"rope": cheer=.67
 		"cameo": cameo=now
 		"foul": foul_pending=b.id
+		"sick": sick_pending=b.id
 		"shove":
 			shake=maxf(shake,.05)
 			status="ТОЛЧОК"
@@ -439,14 +471,9 @@ func celebrate():
 			a.footwork(notify)
 			a.pose(now,other.profile.head_height)
 			continue
-		# Half a lap round the back of the ring (away from the camera, so the loser stays in view).
-		var a0=atan2(lap_from.y/LAP.y,lap_from.x/LAP.x)
-		var turn=-PI if cos(a0)>0 else PI
-		var lap=Boxer.curve((t-.55)/2.9)
-		var angle=a0+turn*lap
-		var on_lap=Vector2(cos(angle)*LAP.x,sin(angle)*LAP.y)
-		var goal=lap_from.lerp(on_lap,Boxer.curve((t-.55)/.5))
-		# Never through the kneeling loser.
+		# He stays where he is: glove up, turning from one side of the crowd to the other,
+		# waving it overhead.
+		var goal=a.pos
 		# Never through the loser, kneeling or flat out (his whole length when he lies).
 		goal=keep_off(goal,other,a.profile.body_radius+other.profile.body_radius+.25)
 		# ...nor through the referee.
@@ -456,17 +483,12 @@ func celebrate():
 		goal=goal.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 		a.vel=(goal-a.pos)/DT
 		a.pos=goal
-		# Faces where he runs, then turns to the crowd (the camera) to bow.
-		var face=Vector2(-signf(a.pos.x if a.pos.x else 1.0)*.75,1).normalized() if t>3.3 or a.vel.length()<.3 else a.vel.normalized()
-		a.dir=a.dir.rotated(clampf(a.dir.angle_to(face),-6*DT,6*DT))
-		a.bow_w=Boxer.curve((t-3.6)/.35)*(1-Boxer.curve((t-4.45)/.4))
-		a.victory=Boxer.curve(t/.4)*(1-Boxer.curve((t-3.45)/.2))+Boxer.curve((t-4.75)/.35)
-		a.victory=minf(1,a.victory)
-		# Little hops of joy whenever he is not running or bowing.
-		var hop=(1-Boxer.curve((t-.5)/.2))+Boxer.curve((t-4.8)/.3)
-		a.bounce=.06*minf(1,hop)*absf(sin(t*7.5))
-		a.gait=lerpf(a.gait,Boxer.sat(a.vel.length()/2.45),DT*16)
-		a.walk+=DT*(2+a.vel.length()*4.3)
+		var face=Vector2(0,1).rotated(.75*sin(maxf(0.0,t-.5)*1.15))
+		a.dir=a.dir.rotated(clampf(a.dir.angle_to(face),-2.5*DT,2.5*DT))
+		a.bow_w=0.0
+		a.victory=Boxer.curve(t/.4)
+		a.bounce=0.0
+		a.gait=lerpf(a.gait,0.0,DT*8)
 		a.footwork(notify)
 		a.pose(now,other.profile.head_height)
 
@@ -541,6 +563,181 @@ func foul_tick():
 		v.bounce=0.0
 		v.glove_up=0.0
 		o.deny=0.0
+		phase="fight"
+		pop="БОЙ!"
+		pop_until=now+.8
+		cheer=.9
+		status=""
+		changed.emit()
+		event.emit("gong",null,false)
+
+# Sick after a long run of lefts (it counts as a knockdown): he folds over, holds a glove out
+# and heaves; the referee comes and stands in front of him, looks him over and decides.
+# Stopped: hand up, over to the winner, his glove held high, then the result.
+# Going on: he straightens, wipes his mouth, whistle and an arm out between them: box.
+# The other man may walk about meanwhile, but not punch, and not through anybody.
+func start_sick(v):
+	for a in pair:
+		a.cancel_hands()
+		a.clinch_t=-1.0
+		a.clinch_role=0
+	phase="sick"
+	sick_victim=v.id
+	sick_t=0.0
+	sick_decide=-1.0
+	sick_stop=false
+	sick_lift=-1.0
+	sick_lean=-1.0
+	sick_t2=-100.0
+	# The ropes behind him (not the near side, where he would turn his back on the camera).
+	var best=INF
+	for n in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+		var gap=(Boxer.ROPE.x if n.x!=0 else Boxer.ROPE.y)-v.pos.dot(n)
+		var score=gap/maxf(.25,(-v.dir).dot(n)+.6)*(2.5 if n.y>0 else 1.0)
+		if score<best:
+			best=score
+			sick_rope=n
+	var along=sick_rope.orthogonal()
+	var reach=(Boxer.ROPE.x if sick_rope.x!=0 else Boxer.ROPE.y)-v.profile.body_radius-.1
+	var span=(Boxer.ROPE.y if sick_rope.x!=0 else Boxer.ROPE.x)-1.0
+	sick_at=sick_rope*reach+along*clampf(v.pos.dot(along),-span,span)
+	v.knockdowns+=1
+	pop="СТОП!"
+	pop_until=now+1.2
+	status="Рефери осматривает бойца"
+	cheer=1.2
+	freeze=.05
+	last_action=now
+	changed.emit()
+	event.emit("sick",v,true)
+
+# Stop it if he is badly hurt or has been down too often; otherwise a fair chance he goes on.
+func sick_verdict(v):
+	if v.hp<15.0 or v.knockdowns>=3: return true
+	return rng.randf()<.08+.8*Boxer.sat((50.0-v.hp)/45.0)+.12*(v.knockdowns-1)
+
+# Where the referee looks him over: in front of him, inside the ring, clear of the other man.
+func sick_spot(v):
+	var o=pair[1-v.id]
+	for turn in [0.0,.5,-.5,1.0,-1.0,1.6,-1.6]:
+		var spot=v.pos+v.dir.rotated(turn)*2.0
+		if absf(spot.x)>3.6 or spot.y<-1.7 or spot.y>1.4: continue
+		if spot.distance_to(o.pos)<o.profile.body_radius+.95: continue
+		return spot
+	return (v.pos+v.dir*2.0).clamp(Vector2(-3.6,-1.7),Vector2(3.6,1.4))
+
+# Beside the winner, on the side away from the beaten man, to take his glove.
+func lift_side(o,v):
+	var side=o.dir.orthogonal()
+	if side.dot(v.pos-o.pos)>0: side=-side
+	return side
+const REF_BODY=.72   # the referee roll and arms: how far a fighter's body stays from his centre
+func lift_spot(o,v):
+	return (o.pos+lift_side(o,v)*(o.profile.body_radius+REF_BODY+.04)).clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+
+func sick_tick(inputs):
+	sick_t+=DT
+	var v=pair[sick_victim]
+	var o=pair[1-sick_victim]
+	# He backs off to the ropes first; the rest runs on the time since he bent over there.
+	var walked=sick_t
+	if sick_lean<0 and (v.pos.distance_to(sick_at)<.12 or sick_t>8.0): sick_lean=sick_t
+	sick_t2=sick_t-sick_lean+2.45 if sick_lean>=0 else -100.0
+	var t=sick_t2
+	var going_on=sick_decide>=0 and not sick_stop
+	# Heaves: hard at first, then weaker while he waits; they stop once he is told to go on.
+	var retch=0.0
+	for h in SICK_HEAVES:
+		var u=(t-h)/.55
+		if u>0 and u<1: retch=maxf(retch,pow(sin(PI*u),2)*(1.0 if h<2.5 else .65))
+	if going_on: retch*=1-Boxer.curve((t-sick_decide)/.25)
+	v.retch=retch
+	# First a second of reeling back, swaying, legs going; then he folds over.
+	v.reel=Boxer.curve(walked/.25)*(1-Boxer.curve((t-2.3)/.5))
+	v.spread=Boxer.curve((t-2.0)/.6)*((1-Boxer.curve((t-sick_decide-.1)/.5)) if going_on else 1.0)
+	# Backs in facing the ring; at the ropes he turns side-on to them and props himself on
+	# the rope beside him, facing along it toward the middle of that side.
+	var along=sick_rope.orthogonal()
+	if along.dot(-v.pos)<0: along=-along
+	v.face_to=-sick_rope if sick_lean<0 else (-sick_rope*.25+along).normalized()
+	if sick_lean>=0:
+		v.rope_hand=0 if v.dir.orthogonal().dot(sick_rope)>0 else 1
+		# In 3D: the glove sits on top of the third rope, right over its line, beside his hip;
+		# its underside on the rope (rope radius + the glove's half height above the rope axis).
+		var rope_line=(Boxer.ROPE.x if sick_rope.x!=0 else Boxer.ROPE.y)
+		var spot=v.pos+v.dir*.12
+		spot+=sick_rope*(rope_line-spot.dot(sick_rope))
+		v.rope_rest=Boxer.xyz(spot,Boxer.ROPE_LOW+2*Boxer.ROPE_STEP+Boxer.ROPE_RADIUS+.27)
+	else:
+		v.rope_hand=-1
+	v.sick=Boxer.curve((t-2.45)/.5)*((1-Boxer.curve((t-sick_decide-.1)/.5)) if going_on else 1.0)
+	v.wipe=Boxer.sat((t-sick_decide-.55)/.8) if going_on and t>sick_decide+.55 and t<sick_decide+1.35 else 0.0
+	# The referee gets there, looks him over, decides.
+	var ref=Vector2(referee_x,referee_z)
+	if sick_decide<0 and ((t>4.8 and ref.distance_to(sick_spot(v))<.35) or t>7.1) and sick_lean>=0:
+		sick_decide=t
+		sick_stop=sick_verdict(v)
+		status="Рефери останавливает бой" if sick_stop else "Бой продолжается"
+		changed.emit()
+	var idle={move=Vector2.ZERO,hand=-1,block=false}
+	var ins=[idle,idle]
+	if sick_lean<0:
+		# Backs off to the ropes very slowly, stumbling, lurching wide from side to side.
+		var to=sick_at-v.pos
+		var lurch=v.dir.orthogonal()*.34*sin(walked*2.2+v.id*2.2-.6)
+		var stumble=.35+.65*absf(sin(walked*2.2))
+		# Paced to get there in about six seconds, however far it is.
+		var pace=clampf(to.length()/maxf(.8,6.0-walked)/2.0,.05,.4)
+		ins[v.id]={move=(to.normalized()*minf(1.0,to.length()/.3)*pace*stumble+lurch*.6)*Boxer.curve(walked/.15),hand=-1,block=false}
+	if sick_stop:
+		# Waits for the referee to come and raise his hand.
+		o.held_side=1 if lift_side(o,v).dot(-o.dir.orthogonal())>0 else -1
+		if sick_lift<0 and t>sick_decide+1.1 and (ref.distance_to(lift_spot(o,v))<.3 or t>sick_decide+5.0): sick_lift=t
+		o.held_up=Boxer.curve((t-sick_lift)/.4) if sick_lift>=0 else 0.0
+	elif online or o.id==0:
+		# Free to move about, but no punches.
+		ins[o.id]={move=inputs[o.id].move,hand=-1,block=inputs[o.id].block}
+	else:
+		# The bot strolls off to a neutral distance.
+		var away=o.pos-v.pos
+		ins[o.id]={move=away.normalized()*.7 if away.length()<2.4 else Vector2.ZERO,hand=-1,block=false}
+	simulate(ins)
+	# Not through him either: folded over, his head and held-out glove reach out in front.
+	var reach=v.pos+v.dir*.85*v.sick
+	var nearest=Geometry2D.get_closest_point_to_segment(o.pos,v.pos,reach)
+	var clear=o.profile.body_radius+v.profile.body_radius+.12
+	if o.pos.distance_to(nearest)<clear:
+		var out=nearest.direction_to(o.pos) if o.pos!=nearest else -v.dir
+		o.pos=(nearest+out*clear).clamp(-Boxer.LIMIT,Boxer.LIMIT)
+		o.vel-=out*minf(0,o.vel.dot(out))
+	# Folded over or reeling, his head (and a pickle's wig) and held-out glove stay off the ropes
+	# and posts: if he is too near them he is kept that much further in.
+	for p in [v,o]:
+		var front=p.pos+p.dir*(.95*p.sick+.25)
+		var back=p.pos-p.dir*.3
+		var room=Boxer.ROPE-Vector2.ONE*.42
+		for ax in 2:
+			var over=maxf(absf(front[ax])-room[ax],absf(back[ax])-room[ax])
+			if over>0:
+				p.pos[ax]-=signf(front[ax] if absf(front[ax])>absf(back[ax]) else back[ax])*over
+				p.vel[ax]=0.0
+	if sick_stop and sick_lift>=0 and t>sick_lift+1.9:
+		v.retch=0.0
+		v.sick=0.0
+		v.reel=0.0
+		v.spread=0.0
+		v.rope_hand=-1
+		v.face_to=Vector2.ZERO
+		o.held_up=0.0
+		finish(o.id,true)
+		return
+	if going_on and t>=sick_decide+2.4:
+		v.spread=0.0
+		v.rope_hand=-1
+		v.face_to=Vector2.ZERO
+		v.sick=0.0
+		v.retch=0.0
+		v.wipe=0.0
 		phase="fight"
 		pop="БОЙ!"
 		pop_until=now+.8
@@ -810,7 +1007,9 @@ func constrain_referee():
 	var centre=Vector2(referee_x,referee_z)
 	for fighter in pair:
 		var offset=fighter.pos-centre
-		var radius=fighter.profile.body_radius+1.12
+		# Close work in the sick scene (looking him over, raising the winner's hand): just his roll's
+		# width apart, so nobody passes into anybody.
+		var radius=fighter.profile.body_radius+(REF_BODY if phase=="sick" else 1.12)
 		if offset.length()>=radius: continue
 		var normal=offset.normalized() if offset.length()>.001 else Vector2.DOWN
 		fighter.pos=centre+normal*radius
@@ -830,7 +1029,7 @@ func move_wig(p):
 	for f in pair: bodies.append([f.pos,f.vel,f.profile.body_radius])
 	if referee_enabled:
 		var ref=Vector2(referee_x,referee_z)
-		bodies.append([ref,(ref-referee_last)/Boxer.DT,.32])
+		bodies.append([ref,(ref-referee_last)/Boxer.DT,.62])   # his roll, not just his feet
 		referee_last=ref
 	for body in bodies:
 		var off:Vector2=p.wig_pos-body[0]
@@ -948,6 +1147,8 @@ func tick(inputs):
 			if remaining>12 and now-last_action>9:
 				last_action=now
 				event.emit("idle",null,false)
+			var sick_one=sick_pending
+			sick_pending=-1
 			var floored=pair[0] if pair[0].floored else (pair[1] if pair[1].floored else null)
 			if floored: start_down(floored)
 			elif pair[0].hp<=0 or pair[1].hp<=0:
@@ -959,6 +1160,7 @@ func tick(inputs):
 				freeze=.055
 				changed.emit()
 				event.emit("ko",null,true)
+			elif sick_one>=0 and pair[sick_one].hp>0: start_sick(pair[sick_one])
 			elif remaining<=0:
 				var diff=pair[0].score-pair[1].score
 				var best=0 if diff>0 else 1
@@ -979,6 +1181,8 @@ func tick(inputs):
 					event.emit("bell",null,true)
 		"foul":
 			foul_tick()
+		"sick":
+			sick_tick(inputs)
 		"end":
 			end_t+=DT
 			celebrate()

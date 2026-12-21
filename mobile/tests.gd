@@ -547,6 +547,76 @@ func wig_bot_tests():
 	for i in 120: g.tick([frame(),bot.sample(g)])
 	check(p.wig_lost and p.wig_pick<0,"bot leaves a far wig alone")
 
+# Five lefts in a row make him sick; the referee then lets it go on or stops it.
+func sick_run(hp_left,seed):
+	var g=Bout.new()
+	g.rng.seed=seed
+	g.choose(0,0)
+	g.choose(1,2)
+	g.begin()
+	g.phase="fight"
+	g.referee_enabled=true
+	var a=g.pair[0]
+	var v=g.pair[1]
+	a.pos=Vector2(-.65,0)
+	v.pos=Vector2(.65,0)
+	v.hp=hp_left
+	var started=-1
+	var overlap=false
+	for i in 2400:
+		var hand=0 if g.phase=="fight" and i%56==0 else -1
+		var chase=a.pos.direction_to(v.pos)*.7 if g.phase=="fight" and a.pos.distance_to(v.pos)>1.3 else Vector2.ZERO
+		g.tick([frame(chase,hand),frame()])
+		if g.phase=="sick" and started<0: started=i
+		if g.phase=="sick":
+			var reach=v.pos+v.dir*.85*v.sick
+			var near=Geometry2D.get_closest_point_to_segment(a.pos,v.pos,reach)
+			if a.pos.distance_to(near)<a.profile.body_radius+v.profile.body_radius-.02: overlap=true
+			# Nor through the referee (his roll and arms), standing or folded over.
+			var ref=Vector2(g.referee_x,g.referee_z)
+			if ref.distance_to(a.pos)<a.profile.body_radius+g.REF_BODY-.03: overlap=true
+			var vnear=Geometry2D.get_closest_point_to_segment(ref,v.pos,reach)
+			if ref.distance_to(vnear)<v.profile.body_radius+g.REF_BODY-.03: overlap=true
+		if started>=0 and g.phase!="sick": break
+	return [g,started,overlap]
+
+func sick_tests():
+	var run=sick_run(100.0,3)
+	var g=run[0]
+	check(run[1]>=0,"six lefts in a row: sick")
+	check(not run[2],"nobody walks through the sick man")
+	check(g.phase in ["fight","end"],["sick resolves",g.phase])
+	check(g.pair[1].knockdowns==1,"sick counts as a knockdown")
+	run=sick_run(12.0,3)
+	g=run[0]
+	check(run[1]>=0 and g.phase=="end" and g.winner==0 and g.knockout,["badly hurt: stopped, the puncher wins",g.phase,g.winner])
+	var went_on=false
+	for seed in 6:
+		run=sick_run(100.0,seed+10)
+		if run[0].phase=="fight": went_on=true
+	check(went_on,"fresh: he is usually let go on")
+	# Sick right by the ropes, facing them: head, wig and held-out glove stay off them.
+	for side in [1.0,-1.0]:
+		var g2=Bout.new()
+		g2.rng.seed=5
+		g2.choose(0,0)
+		g2.choose(1,1)
+		g2.begin()
+		g2.phase="fight"
+		g2.referee_enabled=true
+		var v=g2.pair[1]
+		v.pos=Vector2(3.9*side,.5)
+		v.dir=Vector2(side,0)
+		g2.pair[0].pos=Vector2(1.6*side,-.6)
+		g2.start_sick(v)
+		var worst=-INF
+		for i in 900:
+			if g2.phase!="sick": break
+			g2.tick([frame(),frame()])
+			var front=v.pos+v.dir*(.95*v.sick+.25)
+			worst=maxf(worst,absf(front.x)-(v.ROPE.x-.42))
+		check(worst<.02,["sick man kept off the ropes",side,worst])
+
 func wig_floor_tests():
 	var g=Bout.new()
 	g.choose(0,0)
@@ -644,6 +714,7 @@ func language_tests():
 func _initialize():
 	wig_tests()
 	wig_floor_tests()
+	sick_tests()
 	wig_bot_tests()
 	wig_landing_tests()
 	ring_tests()

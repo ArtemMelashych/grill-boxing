@@ -134,7 +134,7 @@ func publish_phase():
 		if document: document.documentElement.setAttribute("data-bout","loading" if flow_screen=="loading" else game.phase)
 
 func phase_changed():
-	if game.phase not in ["fight","foul"]:
+	if game.phase not in ["fight","foul","sick"]:
 		vision.hide()
 		vision_strength=0.0
 	publish_phase()
@@ -149,7 +149,7 @@ func suspend():
 	if not ready_to_play: return
 	pad.clear()
 	if network.in_bout: return
-	if game.phase in ["fight","count","break","ko","down","foul"]: game.pause()
+	if game.phase in ["fight","count","break","ko","down","foul","sick"]: game.pause()
 
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
@@ -334,7 +334,7 @@ func _input(e):
 		hud.drag_move(e.position)
 	elif (e is InputEventScreenTouch and not e.pressed) or (e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION):
 		hud.drag_end()
-	if game.phase in ["count","fight","down","foul"]: pad.handle(e,game.phase in ["fight","down"])
+	if game.phase in ["count","fight","down","foul","sick"]: pad.handle(e,game.phase in ["fight","down","sick"])
 
 func focus_room_input(point: Vector2) -> bool:
 	if not room_input or not room_input.visible or not room_input.get_global_rect().has_point(point): return false

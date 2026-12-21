@@ -27,6 +27,26 @@ var boom=9.0
 var drops=[]
 var drop_draw=MultiMeshInstance3D.new()
 var drops_alive=false
+# Sick: he pours it out under himself in a thick stream. Liquid blobs and bits of food fly on
+# real ballistics (gravity, air drag) and land in a puddle that creeps out in uneven lobes and
+# stays to the end of the bout; stepping in it splashes and squelches and kicks the bits about.
+# The look is cartoon: round toon-shaded blobs, bilious yellow-green, with coloured chunks.
+const PUKE_MAX=320
+const CHUNK_MAX=70
+const LOBE_MAX=48
+var puke=[]
+var chunks=[]
+var lobes=[]
+var puke_draw:MultiMeshInstance3D
+var chunk_draw:MultiMeshInstance3D
+var puddle_draw:MultiMeshInstance3D
+var puke_alive=false
+var puke_owed=[0.0,0.0]
+var puke_round=-1
+var puke_next=0
+var chunk_next=0
+var lobe_next=0
+var tread={}     # foot key -> {at: where it last splashed, t: when}
 var cursor=0
 # Frames left in the start-up shader warm-up (see warm_up()).
 var warm_left=4
@@ -136,6 +156,7 @@ func _ready():
 	for i in 64:
 		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
 		drops.append({pos=Vector3.ZERO,size=Vector3.ZERO,vel=Vector3.ZERO,life=0.0})
+	build_puke()
 	quality(false)
 
 # Darken the canvas toward the corners so the centre reads as a pool of overhead light.
@@ -205,7 +226,7 @@ func online_budget(online,phase,dt):
 		slow_windows=0
 		stable_windows=0
 		return
-	if phase not in ["count","fight","down","foul"] or dt>.18: return
+	if phase not in ["count","fight","down","foul","sick"] or dt>.18: return
 	budget_elapsed+=dt
 	budget_frames+=1
 	if budget_elapsed<.85: return
@@ -270,6 +291,257 @@ func fx(kind,b,strong):
 		q.life=(.49 if strong else .29)+randf()*.28
 	drops_alive=true
 
+func toon_material() -> StandardMaterial3D:
+	var toon=StandardMaterial3D.new()
+	toon.vertex_color_use_as_albedo=true
+	toon.diffuse_mode=BaseMaterial3D.DIFFUSE_TOON
+	toon.specular_mode=BaseMaterial3D.SPECULAR_TOON
+	toon.roughness=.3
+	toon.rim_enabled=true
+	toon.rim=.35
+	return toon
+
+func multi(mesh:Mesh,count:int,box:AABB) -> MultiMeshInstance3D:
+	var mm=MultiMesh.new()
+	mm.transform_format=MultiMesh.TRANSFORM_3D
+	mm.use_colors=true
+	mm.mesh=mesh
+	mm.instance_count=count
+	mm.custom_aabb=box
+	for i in count:
+		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+		mm.set_instance_color(i,Color.WHITE)
+	var node=MultiMeshInstance3D.new()
+	node.multimesh=mm
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible=false
+	add_child(node)
+	return node
+
+func build_puke():
+	var toon=toon_material()
+	var blob=SphereMesh.new()
+	blob.radial_segments=10
+	blob.rings=6
+	blob.material=toon
+	puke_draw=multi(blob,PUKE_MAX,AABB(Vector3(-8,-1,-6),Vector3(16,8,12)))
+	# Bits of food: a coarse, lumpy little shape, squashed and turned differently each time.
+	var bit=SphereMesh.new()
+	bit.radial_segments=5
+	bit.rings=3
+	bit.material=toon
+	chunk_draw=multi(bit,CHUNK_MAX,AABB(Vector3(-8,-1,-6),Vector3(16,8,12)))
+	var pool=SphereMesh.new()
+	pool.radial_segments=14
+	pool.rings=4
+	pool.material=toon
+	puddle_draw=multi(pool,LOBE_MAX,AABB(Vector3(-8,-1,-6),Vector3(16,3,12)))
+	for i in PUKE_MAX: puke.append({pos=Vector3.ZERO,vel=Vector3.ZERO,r=0.0,life=0.0,col=Color.WHITE,drop=false})
+	for i in CHUNK_MAX: chunks.append({pos=Vector3.ZERO,vel=Vector3.ZERO,size=Vector3.ONE,turn=Basis(),spin=Vector3.ZERO,life=0.0,rest=false,col=Color.WHITE})
+	for i in LOBE_MAX: lobes.append({pos=Vector3.ZERO,r=0.0,goal=0.0,yaw=0.0,sx=1.0,creep=Vector2.ZERO,on=false})
+
+const PUKE_COLORS=[Color("9fb532"),Color("88a02a"),Color("b3c447"),Color("c4b03c"),Color("7a9324")]
+# Carrot, peas, sweetcorn, bread, tomato skin.
+const CHUNK_COLORS=[Color("e0782a"),Color("6fa83a"),Color("f0cc3a"),Color("d8b57a"),Color("c4452e")]
+func throw_blob(p:Vector3,v:Vector3,r:float,drop:=false):
+	puke_next=(puke_next+1)%PUKE_MAX
+	var q=puke[puke_next]
+	q.drop=drop
+	q.pos=p
+	q.vel=v
+	q.r=r
+	q.life=3.0
+	q.col=PUKE_COLORS[randi()%PUKE_COLORS.size()]
+	puke_alive=true
+
+func throw_chunk(p:Vector3,v:Vector3):
+	chunk_next=(chunk_next+1)%CHUNK_MAX
+	var c=chunks[chunk_next]
+	c.pos=p
+	c.vel=v
+	var r=randf_range(.016,.034)
+	c.size=Vector3(r*randf_range(.7,1.5),r*randf_range(.45,.9),r*randf_range(.7,1.4))
+	c.turn=Basis.from_euler(Vector3(randf()*TAU,randf()*TAU,randf()*TAU))
+	c.spin=Vector3(randf_range(-9,9),randf_range(-9,9),randf_range(-9,9))
+	c.life=1.0
+	c.rest=false
+	c.col=CHUNK_COLORS[randi()%CHUNK_COLORS.size()]
+	puke_alive=true
+
+func puddle_at(x:float,z:float) -> bool:
+	for d in lobes:
+		if d.on and d.r>.02 and Vector2(d.pos.x-x,d.pos.z-z).length()<d.r*maxf(d.sx,1.0/d.sx)*.85: return true
+	return false
+
+# A blob lands: it feeds the lobe it falls in (growing by its volume) or starts a new one, and
+# a well-fed lobe pushes out a smaller one at its edge: the outline creeps out unevenly.
+func pool_at(p:Vector3,r:float):
+	var best=null
+	var near=INF
+	for d in lobes:
+		if not d.on: continue
+		var dist=Vector2(d.pos.x-p.x,d.pos.z-p.z).length()
+		if dist<d.goal*.75+.03 and dist<near:
+			near=dist
+			best=d
+	var volume=r*r*r/.0022
+	if best==null or (best.goal>.2 and randf()<.35):
+		var at=Vector3(p.x,0,p.z)
+		if best:
+			var out=Vector2(p.x-best.pos.x,p.z-best.pos.z)
+			out=(out.normalized() if out.length()>.01 else Vector2.from_angle(randf()*TAU)).rotated(randf_range(-.7,.7))
+			at=best.pos+Vector3(out.x,0,out.y)*best.goal*randf_range(.55,.95)
+		lobe_next=(lobe_next+1)%LOBE_MAX
+		best=lobes[lobe_next]
+		best.on=true
+		best.pos=Vector3(at.x,.003+.0004*(lobe_next%7),at.z)
+		best.r=0.0
+		best.goal=0.0
+		best.yaw=randf()*TAU
+		best.sx=randf_range(.6,1.6)
+		best.creep=Vector2.from_angle(randf()*TAU)*randf_range(.02,.07)
+	best.goal=minf(.34,sqrt(best.goal*best.goal+volume))
+
+# A foot comes down in the puddle: a splash of drops, the bits kicked about, a squelch.
+func splash(at:Vector3,push:Vector3,sound,loud:float):
+	for k in (4 if low else 8):
+		var a=randf()*TAU
+		var v=Vector3(cos(a),0,sin(a))*randf_range(.4,1.2)+Vector3(0,randf_range(1.0,2.2),0)+push*.35
+		throw_blob(at+Vector3(0,.03,0),v,randf_range(.012,.024),true)
+	for c in chunks:
+		if c.life>0 and c.rest and Vector2(c.pos.x-at.x,c.pos.z-at.z).length()<.22:
+			var a=randf()*TAU
+			c.vel=Vector3(cos(a),0,sin(a))*randf_range(.3,.9)+Vector3(0,randf_range(.8,1.6),0)+push*.3
+			c.rest=false
+			puke_alive=true
+	sound.fx("squelch",randf_range(.85,1.15),-14.0+6.0*loud)
+
+func update_puke(game,dt,sound):
+	# It stays on the canvas to the end of the bout: cleared only for a new one.
+	if game.phase=="intro" or game.round_no<puke_round:
+		for d in lobes: d.on=false
+		for q in puke: q.life=0.0
+		for c in chunks: c.life=0.0
+		tread.clear()
+	puke_round=game.round_no
+	for p in game.pair:
+		if p.retch>.25 and p.sick>.5 and dt<.2:
+			# Pours out under him in a thick stream; harder heaves, a heavier gush.
+			puke_owed[p.id]+=dt*(110.0 if low else 240.0)*p.retch
+			var fd=B.xyz(p.dir,0)
+			var side=fd.cross(Vector3.UP)
+			var mouth=p.head+fd*.24+Vector3(0,-.13,0)
+			while puke_owed[p.id]>=1.0:
+				puke_owed[p.id]-=1.0
+				# A strong gush: shot out of the mouth, then gravity bends it down to the canvas.
+				var v=fd*randf_range(.9,1.3)*(.5+.7*p.retch)+Vector3(0,-randf_range(.5,1.0),0)+side*randf_range(-.28,.28)
+				if randf()<.15: throw_chunk(mouth,v*randf_range(.9,1.1))
+				else: throw_blob(mouth+side*randf_range(-.07,.07)+fd*randf()*.04,v,randf_range(.05,.075))
+		else:
+			puke_owed[p.id]=0.0
+	var any_pool=false
+	for d in lobes:
+		if d.on: any_pool=true
+	# Feet in the puddle: the fighters' feet, and the referee as he walks through.
+	if any_pool:
+		var feet=[]
+		for p in game.pair:
+			for j in 2: feet.append([str(p.id)+"-"+str(j),p.feet[j],B.xyz(p.vel,0),p.vel.length()])
+		if referee_enabled: feet.append(["ref",Vector3(game.referee_x,0,game.referee_z),Vector3.ZERO,game.referee_speed])
+		for f in feet:
+			var key=f[0]
+			var at:Vector3=f[1]
+			var last=tread.get(key)
+			if last==null:
+				tread[key]={at=at,t=-9.0}
+				continue
+			if Vector2(at.x-last.at.x,at.z-last.at.z).length()>.16:
+				last.at=at
+				if puddle_at(at.x,at.z) and game.now-last.t>.12:
+					last.t=game.now
+					splash(Vector3(at.x,0,at.z),f[2],sound,clampf(f[3]/3.0,0,1))
+	puddle_draw.visible=any_pool
+	if any_pool:
+		var pm=puddle_draw.multimesh
+		for i in LOBE_MAX:
+			var d=lobes[i]
+			if not d.on:
+				pm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+				continue
+			# Viscous spreading: quick at first, slowing as it thins; each lobe drifts its own way.
+			var grow=(d.goal-d.r)*(1.0-exp(-dt*3.0))
+			d.r+=grow
+			d.pos+=Vector3(d.creep.x,0,d.creep.y)*grow*3.0
+			var b=Basis(Vector3.UP,d.yaw).scaled(Vector3(d.r*d.sx,.011,d.r/d.sx))
+			pm.set_instance_transform(i,Transform3D(b,d.pos))
+			pm.set_instance_color(i,Color("8fa52b") if i%3 else Color("9db236"))
+	var any_chunk=false
+	for c in chunks:
+		if c.life>0: any_chunk=true
+	chunk_draw.visible=any_chunk
+	if not puke_alive and not any_chunk:
+		puke_draw.visible=false
+		return
+	var flying=false
+	var cm=chunk_draw.multimesh
+	for i in CHUNK_MAX:
+		var c=chunks[i]
+		if c.life<=0:
+			cm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+			continue
+		if not c.rest:
+			flying=true
+			c.vel.y-=9.8*dt
+			c.vel*=exp(-dt*.3)
+			c.pos+=c.vel*dt
+			c.turn=Basis.from_euler(c.spin*dt)*c.turn
+			var floor_y=.012+c.size.y*.5
+			if c.pos.y<=floor_y:
+				c.pos.y=floor_y
+				# Lands in the slop: settles flat where it fell, a little skid.
+				c.rest=true
+				c.vel=Vector3.ZERO
+				pool_at(c.pos,.018)
+		cm.set_instance_transform(i,Transform3D(c.turn.orthonormalized()*Basis.from_scale(c.size),c.pos))
+		cm.set_instance_color(i,c.col)
+	puke_draw.visible=true
+	puke_alive=flying
+	var mm=puke_draw.multimesh
+	for i in PUKE_MAX:
+		var q=puke[i]
+		if q.life<=0:
+			mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+			continue
+		q.life-=dt
+		# Ballistic flight with air drag.
+		q.vel.y-=9.8*dt
+		q.vel*=exp(-dt*.45)
+		q.pos+=q.vel*dt
+		if q.pos.y<=q.r*.35:
+			# Splatters where the stream hits: droplets fly up and out around the impact.
+			if not q.drop and q.vel.length()>1.5 and randf()<(.45 if low else .9):
+				var vin=Vector3(q.vel.x,0,q.vel.z)
+				for k in (2 if low else 4):
+					var a=randf()*TAU
+					var out=Vector3(cos(a),0,sin(a))*randf_range(.5,1.4)+vin*.35+Vector3(0,randf_range(.9,2.0),0)
+					throw_blob(Vector3(q.pos.x,.02,q.pos.z),out,randf_range(.01,.02),true)
+			if q.drop: pool_at(q.pos,q.r*.6)
+			else: pool_at(q.pos,q.r)
+			q.life=0.0
+			mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+			continue
+		puke_alive=true
+		# Stretched along its fall: the stream reads as one gush.
+		var speed=q.vel.length()
+		var along=q.vel/speed if speed>.01 else Vector3.DOWN
+		var side=along.cross(Vector3.UP if absf(along.y)<.95 else Vector3.RIGHT).normalized()
+		var up=side.cross(along).normalized()
+		var stretch=1.0+clampf(speed*.6,0,2.4)
+		var thin=1.0/sqrt(stretch)
+		mm.set_instance_transform(i,Transform3D(Basis(side*q.r*thin,up*q.r*thin,along*q.r*stretch),q.pos))
+		mm.set_instance_color(i,q.col)
+	if not puke_alive: puke_draw.visible=false
+
 # Bruises, cuts, swelling, dizzy stars and the other characters are hidden until needed.
 # Drawing something for the first time compiles its shader, which stalls a phone for tens of
 # milliseconds mid-fight. Show every hidden mesh for a few frames at start-up, behind the splash.
@@ -289,6 +561,12 @@ func update(game,dt,sound):
 	referee.position.x=game.referee_x
 	referee.position.z=game.referee_z
 	if referee_enabled:
+		# The pickle's wig, worn or lying on the canvas: the referee's mittens stay out of it.
+		referee_motion.wigs.clear()
+		for d in dolls:
+			if d.wig and d.wig.is_inside_tree() and d.wig.is_visible_in_tree() and not d.concealed:
+				var box:AABB=d.wig.global_transform*d.wig.get_aabb()
+				referee_motion.wigs.append([box.get_center(),(box.size.x+box.size.y+box.size.z)/6.0])
 		referee_motion.update(game,sound)
 	var a=game.pair[0]
 	var b=game.pair[1]
@@ -336,6 +614,7 @@ func update(game,dt,sound):
 		if dolls[p.id].concealed: continue
 		dolls[p.id].fit_gloves(p,dolls[1-p.id],ropes)
 	if sound.has_method("chirp"): sound.chirp(dolls[0].birds_singing or dolls[1].birds_singing)
+	update_puke(game,dt,sound)
 	if drops_alive:
 		drops_alive=false
 		var mm=drop_draw.multimesh

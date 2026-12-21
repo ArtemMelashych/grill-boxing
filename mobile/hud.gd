@@ -460,7 +460,7 @@ func draw_frame():
 	var elapsed=minf(.1,(t-top_clock)/1000.0)
 	top_clock=t
 	# Top bars: a slow, smooth ease to half over five seconds once the bout is on; back at once otherwise.
-	fight_time=fight_time+elapsed if game.phase in ["fight","down","ko","break","foul"] else 0.0
+	fight_time=fight_time+elapsed if game.phase in ["fight","down","ko","break","foul","sick"] else 0.0
 	top_alpha=1.0-.5*smoothstep(0.0,5.0,fight_time)
 	fade=snappedf(top_alpha,.004)
 	for i in 2: draw_corner(i,game.phase=="end")
@@ -468,7 +468,7 @@ func draw_frame():
 	txt("РАУНД  %d / 3"%game.round_no,x,y+21,18,GOLD)
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
-	if playing or game.phase in ["ko","break","down","foul"]:
+	if playing or game.phase in ["ko","break","down","foul","sick"]:
 		if app.network.in_bout: draw_fps(x-144,y)   # online only
 		if app.network.in_bout and app.network.pause_used:
 			panel(Rect2(x+114,y+3,60,62),Color("20263b99"),15,Color("ffffff33"),1)
@@ -479,7 +479,7 @@ func draw_frame():
 			txt(app.stats_text,x,y+113,16,MILK,true,4)
 		draw_cameo()   # under the pad: the chef peeks out from behind the buttons
 		fade=.5 if game.phase!="count" else 1.0
-		if playing or game.phase=="foul" or (game.phase=="down" and game.downed!=app.player_index): draw_pad()
+		if playing or game.phase in ["foul","sick"] or (game.phase=="down" and game.downed!=app.player_index): draw_pad()
 		fade=1.0
 		var counting=game.phase=="down"
 		if game.pop:

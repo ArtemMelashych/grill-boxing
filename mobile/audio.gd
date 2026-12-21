@@ -161,6 +161,8 @@ func event(kind,b,strong):
 		"foul":
 			fx("power",1.4)
 			say("hurt",true)
+		"sick":
+			say("hurt",true)
 		"knockdown":
 			if not b.knockdown_fall: fx("land")
 			say("hurt",true)

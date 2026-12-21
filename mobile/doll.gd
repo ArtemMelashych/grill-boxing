@@ -1412,6 +1412,8 @@ func draw(a,game,jaw):
 	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
 	# Low blow: a tall, frozen "O" of agony.
 	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),.5),B.curve(a.groin))
+	# Sick: queasy and tight-lipped, thrown wide open at every heave.
+	if a.sick>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.8-.15*a.retch,.3+2.3*a.retch,.5),B.curve(a.sick))
 	# Mostly shut; the lips part only to speak, grunt on a hit, exhale on a punch or pant.
 	var open_y=f.mouth.scale.y
 	var odt=clampf(now-open_at,0.0,.1) if open_at>=0.0 else 1.0
@@ -1443,7 +1445,7 @@ func draw(a,game,jaw):
 	# Expressions from Artem's sheet: fighting, surprised, confident smirk, shouting, exhausted.
 	var dt=clampf(now-expr_time,0.0,.1)
 	expr_time=now
-	var fighting=game.phase in ["fight","intro","count","down","break","foul"]
+	var fighting=game.phase in ["fight","intro","count","down","break","foul","sick"]
 	var angry=B.sat((.55 if fighting else .25)+.3*a.guard+.5*a.ext)
 	var tired=B.sat(1.15*fatigue-.2+a.defeat+.8*kn+.6*hg+.7*bow+B.sat(a.stagger*2.0))
 	var smug=B.sat(maxf(1.0-(now-a.last_hit-.2)/1.1 if now>=a.last_hit else 0.0,maxf(a.victory,a.deny)))*(1-pain)
