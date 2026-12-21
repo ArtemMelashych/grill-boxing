@@ -11,7 +11,9 @@ config_version=5
 [application]
 
 config/name="Grill Boxing"
-run/main_scene="res://main.tscn"
+run/main_scene="res://startup.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.043, 0.047, 0.086, 1)
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"

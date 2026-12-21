@@ -541,6 +541,16 @@ func draw_mode():
 	txt("Один игрок против бота",x-(bw+gap)*.5,by+72,16,LIGHT,false)
 	txt("Комната с другом по коду",x+(bw+gap)*.5,by+72,16,LIGHT,false)
 
+	if app.reminder_state!="":
+		var label="НАПОМНИТЬ ЧЕРЕЗ 3 ДНЯ БЕЗ ИГРЫ"
+		if app.reminder_state=="on": label="НАПОМИНАНИЕ ВКЛ · ОТКЛЮЧИТЬ"
+		if app.reminder_state=="blocked": label="УВЕДОМЛЕНИЯ · ОТКРЫТЬ НАСТРОЙКИ"
+		if app.update_activity:
+			btn("reminder",label,x-109,cy+h*.5-44,404,52,Color("242d48"),GOLD,18)
+			btn("updates","ОБНОВЛЕНИЯ",x+210,cy+h*.5-44,202,52,Color("242d48"),GOLD,18)
+		else:
+			btn("reminder",label,x,cy+h*.5-44,minf(w-40,460),52,Color("242d48"),GOLD,19)
+
 func draw_connect():
 	var x=area.get_center().x
 	var cy=area.get_center().y

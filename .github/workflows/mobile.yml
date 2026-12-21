@@ -2,7 +2,7 @@ name: Grill Boxing mobile
 on:
   push:
     branches: [godot-mobile]
-    paths: ['mobile/**', '.github/workflows/mobile.yml']
+    paths: ['native/**', 'mobile/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -38,7 +38,7 @@ jobs:
           mkdir -p "$dir"
           curl -fLSs --retry 3 "$BASE/Godot_v${RELEASE}_export_templates.tpz" -o templates.zip
           echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.zip' | shasum -a 256 -c -
-          unzip -jq templates.zip 'templates/windows_release_x86_64*' 'templates/android_debug.apk' 'templates/web_nothreads_release.zip' 'templates/version.txt' -d "$dir"
+          unzip -jq templates.zip 'templates/windows_release_x86_64*' 'templates/android_debug.apk' 'templates/android_source.zip' 'templates/web_nothreads_release.zip' 'templates/version.txt' -d "$dir"
       - name: Import and test
         run: |
           mkdir -p mobile/build/{windows,web,android}
@@ -76,7 +76,17 @@ jobs:
               data=data.replace('[resource]', '[resource]\n'+row,1)
           f.write_text(data)
           PY
+          mkdir -p mobile/android/build
+          unzip -q "$HOME/.local/share/godot/export_templates/$VERSION/android_source.zip" -d mobile/android/build
+          printf '%s' "$VERSION" > mobile/android/.build_version
+          touch mobile/android/build/.gdignore
+          chmod +x mobile/android/build/gradlew
+          node native/prepare.cjs android mobile/android/build
           godot --headless --path mobile --export-debug Android
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions mobile/build/android/GrillBoxing.apk > permissions.txt
+          grep -q android.permission.INTERNET permissions.txt
+          grep -q android.permission.POST_NOTIFICATIONS permissions.txt
+          grep -q android.permission.RECEIVE_BOOT_COMPLETED permissions.txt
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify mobile/build/android/GrillBoxing.apk
       - uses: actions/upload-artifact@v5
         with:
@@ -122,6 +132,7 @@ jobs:
           Godot --headless --path mobile --export-debug iOS
           cd mobile/build/ios
           if test -f GrillBoxing.zip && ! test -d GrillBoxing.xcodeproj; then unzip -qo GrillBoxing.zip; fi
+          node ../../../native/prepare.cjs ios .
           find . -name '*.xcodeproj' -print
       - name: Compile for physical iPhone without signing
         run: |

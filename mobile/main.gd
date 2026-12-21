@@ -147,9 +147,43 @@ func _notification(what):
 		suspend()
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and ready_to_play: action("pause")
 
+# The OS owns the one-shot alarm. The menu reads permission state only
+# while visible, including after coming back from the phone's settings.
+var update_activity
+var updates_menu=false
+
+func sync_update_menu():
+	if OS.get_name()!="Android" or not Engine.has_singleton("AndroidRuntime"): return
+	var open=flow_screen=="mode" and ready_to_play
+	if open==updates_menu: return
+	if not update_activity: update_activity=Engine.get_singleton("AndroidRuntime").getActivity()
+	if update_activity:
+		updates_menu=open
+		update_activity.updatesMenu(open,NetPlay.PROTOCOL)
+
+var reminder_state=""
+var reminder_poll=0.0
+
+func update_reminder():
+	if OS.get_name()=="Android" and Engine.has_singleton("AndroidRuntime"):
+		var activity=Engine.get_singleton("AndroidRuntime").getActivity()
+		if activity: reminder_state=str(activity.beltStatus())
+	elif OS.get_name()=="iOS":
+		reminder_state=OS.get_environment("GRILL_BELT_STATE")
+
+func toggle_reminder():
+	if OS.get_name()=="Android" and Engine.has_singleton("AndroidRuntime"):
+		Engine.get_singleton("AndroidRuntime").getActivity().toggleBelt()
+	elif OS.get_name()=="iOS":
+		OS.set_environment("GRILL_BELT_REQUEST","toggle")
+	reminder_poll=0.0
+
 func action(key):
 	if flow_screen=="loading": return
 	match key:
+		"updates":
+			if update_activity: update_activity.checkGameUpdates()
+		"reminder": toggle_reminder()
 		"mode_single":
 			flow_screen="fighters"
 			game.phase="intro"
@@ -157,6 +191,9 @@ func action(key):
 			game.reset()
 			phase_changed()
 		"mode_online":
+			if update_activity and not update_activity.onlineAllowed():
+				update_activity.checkGameUpdates()
+				return
 			flow_screen="connect"
 			online_status_text="Введите общий код комнаты и создайте её или подключитесь"
 			layout_online_ui()
@@ -330,6 +367,12 @@ func update_vision(dt):
 	vision.material.set_shader_parameter("pulse",sin(t*6.8))
 
 func _process(dt):
+	sync_update_menu()
+	if flow_screen=="mode" and OS.has_feature("mobile") and not OS.has_feature("web"):
+		reminder_poll-=dt
+		if reminder_poll<=0:
+			reminder_poll=.5
+			update_reminder()
 	network.poll()
 	if net_stats and network.in_bout: sample_stats()
 	if flow_screen=="loading": prepare_online()
