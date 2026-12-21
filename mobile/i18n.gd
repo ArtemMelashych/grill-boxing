@@ -100,6 +100,9 @@ const PHRASES := {
 	"Оба игрока подключены. Проверяю ping…": "Both players connected. Checking ping…",
 	"Связь проверена · ping ": "Connection OK · ping ", "Время на выбор бойца и старт вышло": "Time to pick and start ran out",
 	"Соперник отключился": "The opponent left", "Сервер отклонил действие: ": "The server refused: ", "ошибка": "error",
+	"НАПОМНИТЬ ЧЕРЕЗ 3 ДНЯ БЕЗ ИГРЫ": "REMIND ME AFTER 3 DAYS AWAY", "НАПОМИНАНИЕ ВКЛ · ОТКЛЮЧИТЬ": "REMINDER ON · TURN OFF",
+	"УВЕДОМЛЕНИЯ · ОТКРЫТЬ НАСТРОЙКИ": "NOTIFICATIONS · OPEN SETTINGS", "ОБНОВЛЕНИЯ": "UPDATES",
+	"ГОТОВИМ РИНГ": "PREPARING THE RING", "ЗАГРУЗКА": "LOADING", "ОШИБКА ЗАГРУЗКИ": "LOADING FAILED",
 	"Разные версии игры. Обновите игру на обоих устройствах.": "Different game versions. Update the game on both devices.",
 }
 

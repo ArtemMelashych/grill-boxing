@@ -1,7 +1,7 @@
 name: Grill Boxing mobile
 on:
   push:
-    branches: [godot-mobile]
+    branches: [android-releases]
     paths: ['native/**', 'mobile/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
 permissions:

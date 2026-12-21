@@ -17,6 +17,9 @@ import org.json.JSONObject;
 
 /** Only included in the directly distributed APK. Android always confirms installation. */
 public final class GameUpdates {
+    // Russian for phones set to Russian or Ukrainian, English otherwise (same rule as the game).
+    static final boolean RU = java.util.Arrays.asList("ru","uk").contains(java.util.Locale.getDefault().getLanguage());
+    static String t(String ru, String en) { return RU ? ru : en; }
     public static final class Provider extends FileProvider {}
     private static final String RELEASES = "https://github.com/ArtemMelashych/grill-boxing/releases/";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -72,7 +75,7 @@ public final class GameUpdates {
         if (inSettings && latest != null) {
             inSettings = false;
             if (canInstall()) install(latest);
-            else info("Установка не разрешена. Обновление можно повторить через меню.");
+            else info(t("Установка не разрешена. Обновление можно повторить через меню.","Installing is not allowed. You can retry the update from the menu."));
         }
     }
 
@@ -108,7 +111,7 @@ public final class GameUpdates {
         manual |= explicit;
         if (checking) return;
         checked = checking = true;
-        if (explicit) Toast.makeText(app,"Проверяем обновления…",Toast.LENGTH_SHORT).show();
+        if (explicit) Toast.makeText(app,t("Проверяем обновления…","Checking for updates…"),Toast.LENGTH_SHORT).show();
         IO.execute(() -> {
             try {
                 PackageInfo installed=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
@@ -122,13 +125,13 @@ public final class GameUpdates {
                         mandatory=release.minimum>protocol;
                         offer();
                     } else {
-                        if (show) info("Установлена последняя версия "+installed.versionName);
+                        if (show) info(t("Установлена последняя версия ","You have the latest version ")+installed.versionName);
                     }
                 });
             } catch (Exception ex) {
                 app.runOnUiThread(() -> {
                     checking=false;
-                    if (manual) info("Не удалось проверить обновления. Проверь интернет и попробуй ещё раз.");
+                    if (manual) info(t("Не удалось проверить обновления. Проверь интернет и попробуй ещё раз.","Could not check for updates. Check your internet and try again."));
                     manual=false;
                 });
             }
@@ -137,7 +140,7 @@ public final class GameUpdates {
 
     private void info(String text) {
         if (visible()) new AlertDialog.Builder(app).setTitle("Grill Boxing").setMessage(text)
-            .setPositiveButton("ОК", null).show();
+            .setPositiveButton("OK", null).show();
     }
 
     private boolean canInstall() {
@@ -148,23 +151,23 @@ public final class GameUpdates {
         if (!visible() || (dialog!=null && dialog.isShowing())) return;
         asked=true;
         Release r=latest;
-        String note=mandatory ? "\n\nДля онлайн-боя нужна новая версия. Одиночная игра доступна." : "";
-        dialog=new AlertDialog.Builder(app).setTitle("Доступно обновление "+r.version)
-            .setMessage(r.notes+note+"\n\nРазмер загрузки — "+((r.bytes+1048575)/1048576)+" МБ")
-            .setNegativeButton("Позже",null)
-            .setPositiveButton("Обновить",(d,w) -> {
+        String note=mandatory ? "\n\n"+t("Для онлайн-боя нужна новая версия. Одиночная игра доступна.","Online fights need the new version. Single player still works.") : "";
+        dialog=new AlertDialog.Builder(app).setTitle(t("Доступно обновление ","Update available ")+r.version)
+            .setMessage(r.notes+note+"\n\n"+t("Размер загрузки — ","Download size: ")+((r.bytes+1048575)/1048576)+t(" МБ"," MB"))
+            .setNegativeButton(t("Позже","Later"),null)
+            .setPositiveButton(t("Обновить","Update"),(d,w) -> {
                 if (canInstall()) install(r);
-                else new AlertDialog.Builder(app).setTitle("Разрешение Android")
-                    .setMessage("Разреши установку приложений из Grill Boxing и вернись в игру. Android попросит подтвердить обновление.")
-                    .setNegativeButton("Отмена",null)
-                    .setPositiveButton("Настройки",(a,b) -> {
+                else new AlertDialog.Builder(app).setTitle(t("Разрешение Android","Android permission"))
+                    .setMessage(t("Разреши установку приложений из Grill Boxing и вернись в игру. Android попросит подтвердить обновление.","Allow Grill Boxing to install apps, then come back to the game. Android will ask you to confirm the update."))
+                    .setNegativeButton(t("Отмена","Cancel"),null)
+                    .setPositiveButton(t("Настройки","Settings"),(a,b) -> {
                         try {
                             inSettings=true;
                             app.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:"+app.getPackageName())));
                         } catch (ActivityNotFoundException ex) {
                             inSettings=false;
-                            info("Установку из этого источника нужно разрешить в настройках телефона.");
+                            info(t("Установку из этого источника нужно разрешить в настройках телефона.","Allow installs from this source in your phone settings."));
                         }
                     }).show();
             }).show();
@@ -177,8 +180,8 @@ public final class GameUpdates {
         bar.setMax(100);
         int px=(int)(app.getResources().getDisplayMetrics().density*24);
         bar.setPadding(px,px/2,px,px/2);
-        dialog=new AlertDialog.Builder(app).setTitle("Загрузка "+r.version)
-            .setView(bar).setMessage("0 %").setNegativeButton("Отмена",(d,w) -> cancelled=true)
+        dialog=new AlertDialog.Builder(app).setTitle(t("Загрузка ","Downloading ")+r.version)
+            .setView(bar).setMessage("0 %").setNegativeButton(t("Отмена","Cancel"),(d,w) -> cancelled=true)
             .setOnCancelListener(d -> cancelled=true).show();
         AlertDialog progress=dialog;
         IO.execute(() -> {
@@ -203,7 +206,7 @@ public final class GameUpdates {
                             last=percent;
                             app.runOnUiThread(() -> {
                                 bar.setProgress(percent);
-                                progress.setMessage(percent==100 ? "Проверка подписи…" : percent+" %");
+                                progress.setMessage(percent==100 ? t("Проверка подписи…","Checking the signature…") : percent+" %");
                             });
                         }
                     }
@@ -221,7 +224,7 @@ public final class GameUpdates {
                         app.startActivity(new Intent(Intent.ACTION_VIEW)
                             .setDataAndType(uri,"application/vnd.android.package-archive")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    } catch (RuntimeException e) { info("Не удалось открыть установщик Android."); }
+                    } catch (RuntimeException e) { info(t("Не удалось открыть установщик Android.","Could not open the Android installer.")); }
                 });
             } catch (Exception ex) {
                 part.delete();
@@ -229,7 +232,7 @@ public final class GameUpdates {
                 app.runOnUiThread(() -> {
                     if (!progress.isShowing()) return;
                     progress.dismiss();
-                    info("Не удалось загрузить или проверить обновление. Текущая игра сохранена.");
+                    info(t("Не удалось загрузить или проверить обновление. Текущая игра сохранена.","Could not download or verify the update. Your current game is kept."));
                 });
             }
         });

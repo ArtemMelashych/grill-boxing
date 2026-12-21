@@ -469,7 +469,7 @@ func draw_frame():
 	var sec=ceili(game.remaining)
 	txt("%d:%02d"%[int(sec/60.0),sec%60],x,y+60,43,MILK if sec>10 else Color("ff675c"))
 	if playing or game.phase in ["ko","break","down","foul"]:
-		draw_fps(x-144,y)
+		if app.network.in_bout: draw_fps(x-144,y)   # online only
 		if app.network.in_bout and app.network.pause_used:
 			panel(Rect2(x+114,y+3,60,62),Color("20263b99"),15,Color("ffffff33"),1)
 			txt("II",x+144,y+34,26,Color("ffffff77"))

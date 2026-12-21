@@ -41,7 +41,7 @@ public final class BeltReminder extends BroadcastReceiver {
         }
         if (Build.VERSION.SDK_INT >= 26) {
             a.getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Защита пояса", NotificationManager.IMPORTANCE_DEFAULT));
+                new NotificationChannel(CHANNEL, GameUpdates.t("Защита пояса","Belt defence"), NotificationManager.IMPORTANCE_DEFAULT));
         }
         boolean asked = prefs(a).getBoolean("asked", false);
         prefs(a).edit().putBoolean("enabled", true).apply();
@@ -89,7 +89,7 @@ public final class BeltReminder extends BroadcastReceiver {
         if (open == null) return;
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
-        String msg = "Эй, чемпион! Ты давно не защищал свой пояс. Пора на ринг!";
+        String msg = GameUpdates.t("Эй, чемпион! Ты давно не защищал свой пояс. Пора на ринг!","Hey, champ! You haven't defended your belt in a while. Time to get in the ring!");
         Notification notification = builder.setSmallIcon(R.drawable.belt_notification)
             .setContentTitle("Grill Boxing").setContentText(msg)
             .setStyle(new Notification.BigTextStyle().bigText(msg))

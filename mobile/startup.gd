@@ -86,6 +86,7 @@ func _draw():
 	var h=size.y*.016
 	var label="ГОТОВИМ РИНГ" if shown>=1.0 else "ЗАГРУЗКА"
 	if failed: label="ОШИБКА ЗАГРУЗКИ"
+	label=preload("res://i18n.gd").t(label)
 	var base=Vector2(x,y-size.y*.018)
 	var percent="%d%%"%floori(shown*100)
 	var sz=roundi(size.y*.03)

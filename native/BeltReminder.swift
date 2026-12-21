@@ -75,7 +75,9 @@ private final class BeltReminder {
         guard enabled else { return }
         let content = UNMutableNotificationContent()
         content.title = "Grill Boxing"
-        content.body = "Эй, чемпион! Ты давно не защищал свой пояс. Пора на ринг!"
+        // Russian for phones set to Russian or Ukrainian, English otherwise (same rule as the game).
+        let ru = ["ru", "uk"].contains(String((Locale.preferredLanguages.first ?? "en").prefix(2)))
+        content.body = ru ? "Эй, чемпион! Ты давно не защищал свой пояс. Пора на ринг!" : "Hey, champ! You haven't defended your belt in a while. Time to get in the ring!"
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3 * 24 * 60 * 60, repeats: false)
         center.add(UNNotificationRequest(identifier: key, content: content, trigger: trigger))
