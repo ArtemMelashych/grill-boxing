@@ -204,6 +204,10 @@ var hang_cool := 0.0
 var rope_n := Vector2.ZERO
 var rope_drive := Vector2.ZERO
 var rope_drive_timer := 0.0
+# Thrown into the ropes: they stretch like a spring, stop him, then throw him back a little.
+var rope_spring := -1.0   # seconds since contact, -1 = not in the ropes
+var rope_spring_at := 0.0   # contact depth along rope_n
+var rope_press := 0.0   # 0..1, how far the ropes are stretched (arena bends them)
 # Knockdown: on one knee while the count runs. kneel animates 0..1.
 var floored := false
 var kneel := 0.0
@@ -562,13 +566,24 @@ func advance(b,input,now,emit):
 	if attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
-	if rope_drive_timer>0.0:
-		rope_drive_timer=maxf(0.0,rope_drive_timer-DT)
-		if against_rope(rope_drive):
-			pos=pos.clamp(-LIMIT,LIMIT)
+	if rope_spring>=0.0:
+		# In the ropes: spring k/m≈150 (ω≈12 rad/s), light damping. The torso keeps going
+		# over the top rope while the hips are stopped.
+		rope_spring+=DT
+		var into=pos.dot(rope_n)-rope_spring_at
+		var v_in=vel.dot(rope_n)
+		v_in+=(-150.0*into-5.0*v_in)*DT
+		var slide=(vel-rope_n*vel.dot(rope_n)).move_toward(Vector2.ZERO,9.0*DT)
+		vel=rope_n*v_in+slide
+		rope_press=sat(into/.22)
+		pos=pos.clamp(-LIMIT,LIMIT)
+		if (v_in<0 and into<=.02) or rope_spring>.7:
+			# Thrown back off the ropes: a small rebound, then he sags onto them.
+			rope_spring=-1.0
+			rope_press=0.0
 			rope_drive=Vector2.ZERO
 			rope_drive_timer=0.0
-			vel=Vector2.ZERO
+			vel=rope_n*minf(0.0,v_in)*.35
 			cancel_hands()
 			stagger_kind=1
 			stagger=0.0
@@ -577,6 +592,14 @@ func advance(b,input,now,emit):
 			slow_hang_exit=true
 			guard=0.0
 			lost=0.0
+	elif rope_drive_timer>0.0:
+		rope_drive_timer=maxf(0.0,rope_drive_timer-DT)
+		if against_rope(rope_drive):
+			# Contact: the ropes take him from here; the impact whips his torso back.
+			rope_spring=0.0
+			rope_spring_at=pos.dot(rope_n)
+			rope_drive_timer=1.0
+			lean_v+=minf(4.0,vel.dot(rope_n)*.9)
 			emit.call("rope",self,true)
 		elif rope_drive_timer<=0.0:
 			rope_drive=Vector2.ZERO
@@ -1221,7 +1244,9 @@ func resolve(b,c,now,emit):
 			b.lost=0.0
 			b.rope_drive=dir.normalized()
 			b.rope_drive_timer=1.0
-			b.vel=b.rope_drive*11.5
+			# Feet skid under him: friction bleeds the speed off (about 6 m/s² while stunned).
+			b.vel=b.rope_drive*6.6
+			b.rope_spring=-1.0
 			b.stun=maxf(b.stun,.58)
 			b.daze=0.0
 			b.cancel_hands()
@@ -1268,6 +1293,8 @@ func get_up():
 	lost=0.0
 	rope_drive=Vector2.ZERO
 	rope_drive_timer=0.0
+	rope_spring=-1.0
+	rope_press=0.0
 	slow_hang_exit=false
 	if rope_down:
 		var stride=dir*.292+dir.orthogonal()*.2
@@ -1308,6 +1335,8 @@ func begin_fall(axis,ko):
 	cancel_hands()
 	rope_drive=Vector2.ZERO
 	rope_drive_timer=0.0
+	rope_spring=-1.0
+	rope_press=0.0
 	rock_left=0
 	hang=0
 	daze=0

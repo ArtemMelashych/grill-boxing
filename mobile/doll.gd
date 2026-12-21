@@ -100,13 +100,13 @@ const PUPIL_SHADER=preload("res://pupil.gdshader")
 const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.92,.74,.48)]
 # Live expression per eye, eased toward the target each frame:
 # upper lid closure, its tilt, lower lid closure, brow lift, brow angle.
-var expr=[[.2,0.0,0.0,0.0,-.06],[.2,0.0,0.0,0.0,-.06]]
+var expr=[[.2,0.0,0.0,0.0,-.06,0.0],[.2,0.0,0.0,0.0,-.06,0.0]]
 var expr_time=0.0
-const MOUTH_SHADER=preload("res://mouth.gdshader")
-# Painted mouth, eased like the eyes: open, width, smile, skew, square, clench.
-var mouth_live=[.03,.85,.05,0.0,.2,.5]
 # A super hook knocks out one upper tooth: it flies onto the canvas and leaves a gap.
 var tooth_out=false
+# A hard shot marks the face at once: [eye 0, eye 1 (hard hits land there), lips], 0..1.
+var knock=[0.0,0.0,0.0]
+const COUNT_SWAY=.6   # wobble on the knee before a counted-out fighter topples
 var tooth:MeshInstance3D
 var tooth_vel=Vector3.ZERO
 var tooth_spin=Vector3.ZERO
@@ -189,7 +189,9 @@ func upgrade(parts,k=0):
 		holder.add_child(lid)
 		parts["lidroot"+str(j)]=holder
 		# Thicker brows, as in the reference sheet.
-		parts["brow"+str(j)].scale=Vector3(.98,1.35,1.1)
+		parts["brow"+str(j)].scale=Vector3(.58,.38,1.0)   # shorter AND flatter: x alone made the arc steep
+		parts["brow"+str(j)].set_meta("x",parts["brow"+str(j)].position.x)
+		parts["brow"+str(j)].set_meta("rz",parts["brow"+str(j)].rotation.z)
 		# The baked lids were flat discs stretched in y; a soft mound around the eye reads as a real shiner.
 		var socket=parts["socket"+str(j)]
 		for m in socket.find_children("*","MeshInstance3D",false,false): m.hide()
@@ -213,23 +215,82 @@ func upgrade(parts,k=0):
 		for key in ["brow"+str(j)]:
 			for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
 	for m in parts.nose.find_children("*","MeshInstance3D",false,false): smooth(m)
-	# The modelled lips, teeth and tongue give way to one painted mouth.
-	for m in parts.mouth.find_children("*","MeshInstance3D",false,false): m.hide()
-	var paint=MeshInstance3D.new()
-	var quad=QuadMesh.new()
-	quad.size=Vector2(.6,.5)
-	quad.center_offset=Vector3(0,-.04,0)
-	quad.subdivide_width=14
-	quad.subdivide_depth=4
-	paint.mesh=quad
-	var mat=ShaderMaterial.new()
-	mat.shader=MOUTH_SHADER
-	mat.set_shader_parameter("bend_radius",[.45,.47,.5,.6][k])
-	paint.material_override=mat
-	paint.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	paint.position=Vector3(0,0,.006)
-	parts.mouth.add_child(paint)
-	parts["mouthpaint"]=paint
+	for m in parts.mouth.find_children("*","MeshInstance3D",false,false): smooth(m)
+	# Mouth injuries on the modelled mouth: a bruised, swollen lip that splits and bleeds,
+	# and the gap a knocked-out tooth leaves. Lips, teeth, tongue by width.
+	var side=1.0 if id%2==0 else -1.0
+	var bits=parts.mouth.find_children("*","MeshInstance3D",false,false)
+	bits.sort_custom(func(x,y): return x.get_aabb().size.x>y.get_aabb().size.x)
+	# A raised rim of the character's own skin round the mouth, as in the reference sheet.
+	var skin_mesh=parts.Face if parts.Face is MeshInstance3D and parts.Face.mesh else null
+	var skin_size=INF if skin_mesh else 0.0
+	for m in parts.Face.find_children("*","MeshInstance3D",false,false):
+		var sz=m.get_aabb().size
+		if sz.x*sz.y*sz.z>skin_size:
+			skin_size=sz.x*sz.y*sz.z
+			skin_mesh=m
+	var ring=TorusMesh.new()
+	ring.inner_radius=.56
+	ring.outer_radius=1.0
+	ring.rings=28
+	ring.ring_segments=8
+	var rim=MeshInstance3D.new()
+	rim.mesh=ring
+	rim.rotation.x=PI*.5
+	rim.scale=Vector3(.215,.2,.1)
+	rim.position=Vector3(0,0,.006)
+	rim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var lipmat=skin_mesh.get_active_material(0).duplicate() if skin_mesh else bits[0].get_active_material(0).duplicate()
+	rim.material_override=lipmat
+	parts.mouth.add_child(rim)
+	parts["rim"]=rim
+	if not lipmat is BaseMaterial3D:
+		lipmat=bits[0].get_active_material(0).duplicate()
+		bits[0].material_override=lipmat
+	parts["lipmat"]=lipmat
+	parts["lipbase"]=lipmat.albedo_color
+	var lump=MeshInstance3D.new()
+	lump.mesh=ball
+	var swollen=ShaderMaterial.new()
+	swollen.shader=SWELL_SHADER
+	lump.material_override=swollen
+	lump.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lump.position=Vector3(side*.1,-.05,.012)
+	lump.visible=false
+	parts.mouth.add_child(lump)
+	parts["lipswell"]=lump
+	var blood=StandardMaterial3D.new()
+	blood.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	blood.albedo_color=Color(.55,.02,.06)
+	var drip=MeshInstance3D.new()
+	var drop=CapsuleMesh.new()
+	drop.radius=.009
+	drop.height=.06
+	drop.radial_segments=6
+	drop.rings=2
+	drip.mesh=drop
+	drip.material_override=blood
+	drip.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hang=Node3D.new()
+	hang.position=Vector3(side*.13,-.07,.03)
+	hang.add_child(drip)
+	drip.position=Vector3(0,-.03,0)
+	hang.visible=false
+	parts.mouth.add_child(hang)
+	parts["lipdrip"]=hang
+	var hole=MeshInstance3D.new()
+	var box=BoxMesh.new()
+	box.size=Vector3(.044,.05,.012)
+	hole.mesh=box
+	var dark=StandardMaterial3D.new()
+	dark.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color=Color(.2,.03,.05)
+	hole.material_override=dark
+	hole.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hole.position=Vector3(side*.05,.036,.036)
+	hole.visible=false
+	parts.mouth.add_child(hole)
+	parts["toothgap"]=hole
 
 func upgrade_glove(g,hand):
 	var meshes=g.find_children("*","MeshInstance3D",true,false)
@@ -344,6 +405,28 @@ func _init(pack,i,geo):
 			parts[key]=body.find_child(key+tag,true,false)
 		upgrade(parts,k)
 		parts.nose.visible=false   # no noses on anyone (Artem, 2026-12-21)
+		# The mouth rim wears the body's own skin.
+		var hide_best=null
+		var hide_size=0.0
+		for m in body.find_children("*","MeshInstance3D",true,false):
+			if not m.mesh or m.get_parent()!=body and not m.get_parent().name.begins_with("Body"): continue
+			var sz=m.get_aabb().size
+			if sz.x*sz.y*sz.z>hide_size:
+				hide_size=sz.x*sz.y*sz.z
+				hide_best=m
+		if hide_best:
+			var rim_mat=hide_best.get_active_material(0).duplicate()
+			if k==3:
+				# Shawarma: the face is the flatbread, not the foil.
+				rim_mat=StandardMaterial3D.new()
+				rim_mat.albedo_color=Color(.86,.66,.4)
+				rim_mat.roughness=.85
+			elif rim_mat is BaseMaterial3D:
+				rim_mat.albedo_color=rim_mat.albedo_color*Color(.86,.86,.86)
+			parts.rim.material_override=rim_mat
+			if rim_mat is BaseMaterial3D:
+				parts.lipmat=rim_mat
+				parts.lipbase=rim_mat.albedo_color
 		faces.append(parts)
 		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
@@ -576,6 +659,12 @@ func knock_tooth(away:Vector3):
 	tooth_flying=true
 	tooth.visible=true
 
+# A hard hit (more so a super hook) bruises and swells the eye and lip right away.
+func bruise_now(super_hit):
+	knock[1]=minf(1.0,knock[1]+(.8 if super_hit else .45))
+	knock[0]=minf(1.0,knock[0]+(.25 if super_hit else .1))
+	knock[2]=minf(1.0,knock[2]+(.6 if super_hit else .3))
+
 func restore_tooth():
 	tooth_out=false
 	tooth_flying=false
@@ -617,6 +706,17 @@ func draw(a,game,jaw):
 	var suspended=a.rope_down
 	var back=a.knockdown_fall and not suspended
 	var fall=a.fall_pose if a.knockdown_fall else B.curve((a.down-(.32 if a.twist else 0.0))/(1.39 if a.over else (.52 if a.face_down else .67)))
+	if a.face_down and not a.knockdown_fall:
+		# Counted out: he topples like a dropped log, speeding up under gravity, slaps the canvas
+		# and bounces once before settling.
+		# First he wobbles on the knee (COUNT_SWAY s), then tips over like a toppling body:
+		# angle grows as cosh(w*t) (inverted pendulum, w=sqrt(3g/2L)), slow then ever faster.
+		var tip=maxf(0.0,a.down-COUNT_SWAY)
+		var angle_now=.22*cosh(3.9*tip)
+		fall=B.sat((angle_now-.22)/(1.571-.22))
+		var land_t=acosh(1.571/.22)/3.9
+		var after=tip-land_t
+		if after>0: fall-=.08*exp(-after*7.0)*absf(sin(after*15.0))
 	var yaw=a.twist*B.curve(a.down/.5)
 	# How far into the spin (0..1..0): arms fly out, feet lag behind the hips and cross.
 	var whirl=sin(PI*B.sat(a.down/.5)) if a.twist else 0.0
@@ -654,7 +754,8 @@ func draw(a,game,jaw):
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
 	stars.visible=fall>.5 or a.broken>0 or (kn>.6 and a.defeat<=0 and a.groin<=0) or a.lost>0
-	stars.position=B.xyz(base+fd*fall*1.57,(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
+	# Over the head: a face-down fall puts the head on the far side (-fd), a back fall on +fd.
+	stars.position=B.xyz(base+fd*fall*(-1.3 if a.face_down else 1.57),(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
 	if custom:
 		custom.update(a,game.phase=="pause")
@@ -716,6 +817,14 @@ func draw(a,game,jaw):
 			body.basis=body.basis.slerp(pivot,B.curve(body_fall/.16))
 		else:
 			body.basis=body.basis.slerp(final,fall)
+	if a.face_down and not a.knockdown_fall and a.down<COUNT_SWAY+.1:
+		# The wobble: rocks forward and back, a little sideways, growing, then goes.
+		var sw=B.sat(a.down/COUNT_SWAY)
+		var rock=(.05+.1*sw)*sin(sw*PI*3.0)+.22*B.sat((a.down-COUNT_SWAY*.8)/(COUNT_SWAY*.2))
+		var sway_side=.07*sin(sw*PI*2.0)*(1-sw)
+		var pitch_axis=B.xyz(fd.orthogonal(),0).normalized()
+		var roll_axis=B.xyz(fd,0).normalized()
+		body.basis=Basis(pitch_axis,-rock*(1-fall))*Basis(roll_axis,sway_side)*body.basis
 	shorts[k].position=B.xyz(base,lerpf(a.y-.81-drop,-.31,pelvis if back else fall)+a.lift+pop)
 	shorts[k].scale=Vector3.ONE
 	shorts[k].basis=Basis.from_euler(Vector3(fd.y*fall*.46,hip_yaw,-fd.x*fall*.46),EULER_ORDER_ZXY)
@@ -727,6 +836,12 @@ func draw(a,game,jaw):
 		shorts[k].basis=waist_axis*Basis(Vector3.UP,waist_yaw)
 		var belt_y=lerpf(a.y-.07-drop,.475,pelvis)+.044*sin(PI*waist_turn)
 		shorts[k].position=B.xyz(base,belt_y)-shorts[k].basis*Vector3(0,.74,0)
+	if a.face_down and fall>0:
+		# Face down the hips lie flat with the torso: the shorts turn with it instead of standing
+		# up like a plate and hiding the legs.
+		var lie=body.basis.orthonormalized()
+		shorts[k].basis=shorts[k].basis.orthonormalized().slerp(lie,fall)
+		shorts[k].position=shorts[k].position.lerp(body.position-lie*Vector3(0,.74,0),fall)
 	var since=now-a.hurt
 	var fatigue=B.sat(1-a.energy/70)+.45*(1-a.hp/100)
 	var pain=1-B.curve((since-.08)/.47)
@@ -736,10 +851,14 @@ func draw(a,game,jaw):
 	var blink=B.curve((cos(now*2.33+id*2)-.982)/.018)
 	# Visible bruising takes repeated damage and meaningful loss of health to build up.
 	var injury=B.sat((1.0-a.hp/100.0-.18)/.52)
-	var talk=B.sat(mouth_live[0]*1.4)
+	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
+	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
+	# Low blow: a tall, frozen "O" of agony.
+	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),1),B.curve(a.groin))
+	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
-	if k==1: pass   # the moustache follows the mouth, below
+	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-1)
 	elif k==3: swing_filling(a,body,game)
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
@@ -758,35 +877,26 @@ func draw(a,game,jaw):
 	var shout=B.sat(1.4*a.wind+a.charge_w)
 	var shock=B.sat(1.3*pain+a.groin)
 	var shut=maxf(maxf(wince*.95,fall*.94*(1-B.sat(a.lost*4))),0.0)
-	# Mouth from the same sheet: gritted teeth, an "O", a lopsided grin, a shout, a sagging gasp.
-	var mwant=[.03,.85,.05,0.0,.2,.5]
-	var grin_side=1.0 if id%2 else -1.0
-	# Fatigue wins over the fighting grimace: an exhausted fighter gasps.
-	for pose in [[angry,[.04,1.0,-.35,0.0,.55,1.0]],[tired,[.42,.8,-.6,0.0,.3,0.0]],
-			[smug,[.06,.92,.55,.7*grin_side,.2,1.0]],[shout,[1.0,1.05,-.25,0.0,.85,0.0]],[shock,[.7,.55,-.15,0.0,0.0,0.0]]]:
-		for n in 6: mwant[n]=lerpf(mwant[n],pose[1][n],pose[0])
-	var mease=1.0-exp(-dt*16.0)
-	for n in 6: mouth_live[n]=lerpf(mouth_live[n],mwant[n],mease)
-	var mo=mouth_live.duplicate()
-	# Voice and grunts open it further; a knockout leaves it hanging; a low blow freezes a tall "O".
-	mo[0]=clampf(mo[0]+(1.1*jaw if jaw>=0 else 0.0)+.45*grunt+.12*fatigue*breath,0.0,1.2)
-	mo[5]*=1.0-B.sat(2.0*grunt)
-	for pose in [[fall,[.45,.8,-.5,0.0,.2,0.0]],[B.curve(a.groin),[1.0+.05*sin(now*30),.45,-.2,0.0,0.0,0.0]]]:
-		if pose[0]>0:
-			for n in 6: mo[n]=lerpf(mo[n],pose[1][n],pose[0])
-	# The lower lip splits after a run of shots to the face.
-	var split=B.sat((a.received-6)/7.0)*injury
-	if a.received==0 and tooth_out: restore_tooth()
-	f.mouthpaint.set_instance_shader_parameter("shape",Vector4(mo[0],mo[1],mo[2],mo[3]))
-	f.mouthpaint.set_instance_shader_parameter("look",Vector4(mo[4],mo[5],split*(1.0 if id%2==0 else -1.0),(1.0 if id%2==0 else -1.0) if tooth_out else 0.0))
-	if k==1: f.Beard.position.y=-.045*mo[0]
+	# Mouth injuries: the lip darkens and swells, then splits and bleeds.
+	if a.received==0:
+		if tooth_out: restore_tooth()
+		knock=[0.0,0.0,0.0]
+	var lip_hurt=maxf(B.sat((a.received-5)/7.0)*injury,knock[2])
+	f.lipmat.albedo_color=f.lipbase.lerp(Color(.32,.05,.2),.7*lip_hurt)
+	f.lipswell.visible=lip_hurt>.08
+	var lip_grow=B.curve(lip_hurt)
+	f.lipswell.scale=Vector3(.11+.05*lip_grow,.07+.04*lip_grow,.05+.03*lip_grow)
+	f.lipswell.set_instance_shader_parameter("swell",lip_hurt)
+	f.lipdrip.visible=lip_hurt>.45
+	f.lipdrip.scale=Vector3(1,.4+.9*B.sat((lip_hurt-.45)/.4),1)
+	f.toothgap.visible=tooth_out
 	fly_tooth(dt)
 	hull=body.transform
 	hull_kind=k
 	for j in 2:
 		var s=2*j-1
 		var trauma=a.damage[j]+a.damage[1-j]*.31
-		var swell=B.sat((trauma-1.65)/5.8)*injury
+		var swell=maxf(B.sat((trauma-1.65)/5.8)*injury,.55*knock[j])
 		var eye=f["e"+str(j)]
 		# Low blow: eyes crossed and bulging up.
 		var eye_look=look+Vector2(-s*.3,.12)*a.groin
@@ -794,16 +904,16 @@ func draw(a,game,jaw):
 		# Swelling narrows the eye itself; the lids take over every other kind of closing.
 		eye.scale.y=clampf(1-.6*swell+.25*a.groin,.3,1.3)
 		# Target: [upper lid, lid tilt (+ = inner corner down), lower lid, brow lift, brow angle].
-		var want=[.2,0.0,0.0,0.0,-.06]
-		for pose in [[tired,[.56,-.22,.18,.016,-.32]],[angry,[.36,.3,.06,-.008,.14]],
-				[smug,[.52,.12,.1,-.006,.18] if j==id%2 else [.28,.3,.04,.036,-.16]],
-				[shout,[.4,.42,.25,-.014,.24]],[shock,[0.0,0.0,0.0,.05,-.24]]]:
-			for n in 5: want[n]=lerpf(want[n],pose[1][n],pose[0])
+		var want=[.2,0.0,0.0,0.0,-.06,0.0]
+		for pose in [[tired,[.56,-.22,.18,.022,-.24,0.0]],[angry,[.36,.3,.06,-.016,.2,1.0]],
+				[smug,[.52,.12,.1,-.012,.2,.4] if j==id%2 else [.28,.3,.04,.05,-.1,0.0]],
+				[shout,[.4,.42,.25,-.024,.28,1.0]],[shock,[0.0,0.0,0.0,.062,-.16,0.0]]]:
+			for n in 6: want[n]=lerpf(want[n],pose[1][n],pose[0])
 		var live=expr[j]
 		var ease=1.0-exp(-dt*14.0)
-		for n in 5: live[n]=lerpf(live[n],want[n],ease)
+		for n in 6: live[n]=lerpf(live[n],want[n],ease)
 		# A swollen eye keeps its lids where they are: they no longer blink or close.
-		var hold=B.curve(B.sat((trauma-1.65)/3.0)*injury)
+		var hold=B.curve(maxf(B.sat((trauma-1.65)/3.0)*injury,.7*knock[j]))
 		var lid_up=lerpf(maxf(live[0],maxf(blink,shut)),.38,hold)
 		var lid_tilt=lerpf(live[1],0.0,hold)*(1-shut)
 		var lid_low=lerpf(maxf(live[2],.35*maxf(blink,shut)),.12,hold)
@@ -813,14 +923,19 @@ func draw(a,game,jaw):
 		var lid=holder.get_child(0)
 		lid.set_instance_shader_parameter("up_pole",up_basis*Vector3.UP)
 		lid.set_instance_shader_parameter("low_pole",low_basis*Vector3.UP)
+		lid.set_instance_shader_parameter("bruise",maxf(B.sat((trauma-1.5)/5.0)*injury,knock[j]))
 		var top_plane=holder.global_transform*Plane(up_basis*Vector3.UP,0.0)
 		var low_plane=holder.global_transform*Plane(low_basis*Vector3.UP,0.0)
 		for m in f["pupils"+str(j)]:
 			m.set_instance_shader_parameter("top_cut",Vector4(top_plane.normal.x,top_plane.normal.y,top_plane.normal.z,top_plane.d))
 			m.set_instance_shader_parameter("low_cut",Vector4(low_plane.normal.x,low_plane.normal.y,low_plane.normal.z,low_plane.d))
 		var brow=f["brow"+str(j)]
-		brow.position.y=1.318+live[3]-.03*hold
-		brow.rotation.z=s*live[4]
+		# Brows never sit still: a slow drift, a bob with the steps, knitted toward the nose in anger.
+		var drift=.004*sin(now*1.7+j*2.1+id)+.005*a.gait*sin(a.walk*2.0)
+		brow.position.y=1.318+live[3]+drift-.03*hold
+		brow.position.x=brow.get_meta("x")-s*.024*live[5]
+		# Gentle tilts only (Artem: brows must not stand on end).
+		brow.rotation.z=.3*brow.get_meta("rz")+s*(.25*live[4]+.01*sin(now*1.3+j*1.7+id*2))
 		var socket=f["socket"+str(j)]
 		socket.visible=swell>.02
 		# Upper lid droops over the eye and the lower one bulges as the swelling grows.
@@ -832,7 +947,7 @@ func draw(a,game,jaw):
 		puff.set_instance_shader_parameter("swell",swell)
 		# Blood rises in the white of the eye that took the hits, slowly, filling it only after a beating.
 		f["sclera"+str(j)].set_instance_shader_parameter("redness",B.sat((trauma-1.2)/8.0)*injury)
-		var bruise=B.sat((trauma-1.5)/6.0)*injury
+		var bruise=maxf(B.sat((trauma-1.5)/6.0)*injury,knock[j])
 		f["bruise"+str(j)].visible=bruise>.18
 		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*bruise)
 		f["cut"+str(j)].visible=a.received>=7+j*2 and injury>.2
@@ -860,7 +975,8 @@ func draw(a,game,jaw):
 			foot=foot.lerp(B.xyz(a.pos+stride*s,0),B.curve(step))
 			foot.y+=.09*sin(PI*step)
 		elif a.face_down:
-			foot=foot.lerp(B.xyz(base-fd*.51-fd.orthogonal()*s*.48,.13),fall)
+			# Legs stretched out behind him, beyond the hips.
+			foot=foot.lerp(B.xyz(base+fd*.86-fd.orthogonal()*s*.26,.13),fall)
 		if a.twist:
 			# Feet turn only half as far as the hips and swap sides mid-spin: the legs tangle.
 			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
@@ -882,6 +998,8 @@ func draw(a,game,jaw):
 		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift+pop)
 		if back:
 			hip=hip.lerp(B.xyz(base-fd*.19+leg_side*s*.215,.32),B.curve(u/.73))
+		elif a.face_down:
+			hip=hip.lerp(B.xyz(base+fd*.28-fd.orthogonal()*s*.2,.3),fall)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
 		if back:
@@ -900,7 +1018,9 @@ func draw(a,game,jaw):
 		if a.windup>0 and not back:
 			var rotated=side*cos(1.09)-d*sin(1.09)
 			shoulder=shoulder.lerp(B.xyz(base+rotated*s*.43-d*.06,a.y+.56-.07*s),a.windup)
-		shoulder=shoulder.lerp(B.xyz(base+fd*fall*.59+fd.orthogonal()*s*fall*.278,.54),fall)
+		# Counted out from one knee he goes over forward (head toward -fd): shoulders by the head.
+		if a.face_down: shoulder=shoulder.lerp(B.xyz(base-fd*fall*1.0+fd.orthogonal()*s*fall*.3,.42),fall)
+		else: shoulder=shoulder.lerp(B.xyz(base+fd*fall*.59+fd.orthogonal()*s*fall*.278,.54),fall)
 		if back:
 			shoulder=shoulder.lerp(body.position+body.basis*Vector3(-.4*s,.55,0),B.curve(u/.24))
 		if suspended:
@@ -908,6 +1028,8 @@ func draw(a,game,jaw):
 		shoulder.y+=a.lift+pop*.72
 		var arm_spread=.82 if a.face_down else .66
 		var end=base+fd*fall*(.32 if j else 1.04)+fd.orthogonal()*s*fall*arm_spread
+		# Face down: the hands went out to break the fall and lie either side of the head.
+		if a.face_down: end=base-fd*fall*(1.12 if j else 1.32)+fd.orthogonal()*s*fall*.5
 		var glove=a.fists[j].lerp(B.xyz(end.clamp(Vector2(-4.37,-2.32),Vector2(4.37,2.32)),.231),fall)
 		if back:
 			var release=B.drive_curve((u-.68-.025*j)/(.32-.025*j))

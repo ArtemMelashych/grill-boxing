@@ -252,14 +252,17 @@ func resize():
 	bg.mesh.size=Vector2(w,w/ratio)
 	var pixels=maxf(1,size.x*size.y)
 	# A slight bilinear upscale softens the 3D image without filtering the HUD.
-	var scale_limit=(1.0 if low else .94)*[1.0,.90,.80][budget_level]
-	get_viewport().scaling_3d_scale=clampf(sqrt((570000.0 if low else 1320000.0)*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
+	# Artem wants the picture a little soft: never above 85 %, and 15 % under the pixel budget.
+	var scale_limit=(.9 if low else .85)*[1.0,.90,.80][budget_level]
+	get_viewport().scaling_3d_scale=clampf(.85*sqrt((570000.0 if low else 1320000.0)*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
 
 func fx(kind,b,strong):
 	if kind!="hit": return
 	if b.profile.model_index==3: dolls[b.id].spill(strong,-B.xyz(b.dir,0))
 	# A landed super hook (the held right) knocks a tooth out onto the canvas.
 	if game and game.pair[1-b.id].charged_attack: dolls[b.id].knock_tooth(-B.xyz(b.dir,0).normalized())
+	# A hard shot leaves its mark on the face at once.
+	if strong: dolls[b.id].bruise_now(game and game.pair[1-b.id].charged_attack)
 	for i in (10 if low else (42 if strong else 16)):
 		cursor=(cursor+1)%drops.size()
 		var q=drops[cursor]
@@ -383,6 +386,7 @@ func update(game,dt,sound):
 				weight=.18*p.rope_load*p.relative_mass()
 				force=maxf(force,.23*p.rope_load*p.relative_mass())
 			if p.hang_w>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.24*p.hang_w)
+			if p.rope_press>0 and p.rope_n[r.axis]==r.s: force=maxf(force,.34*p.rope_press*p.relative_mass())
 			if p.rope_push[hand_id]>0.0:
 				var hand_force=p.rope_push[hand_id]
 				force=maxf(force,.36*hand_force)
