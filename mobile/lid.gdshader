@@ -4,6 +4,10 @@ shader_type spatial;
 // Unshaded with its own soft key light (no extra per-light passes in Compatibility).
 render_mode unshaded;
 uniform vec3 skin : source_color = vec3(0.66, 0.25, 0.17);
+// The body's own skin texture (Artem): when set, it replaces the flat colour.
+uniform sampler2D skin_tex : source_color, filter_linear_mipmap, hint_default_white;
+uniform vec4 skin_tint : source_color = vec4(1.0);
+uniform bool use_tex = false;
 instance uniform vec3 up_pole = vec3(0.0, 1.0, 0.0);
 instance uniform vec3 low_pole = vec3(0.0, -1.0, 0.0);
 // 0..1: the lid of a beaten eye turns violet, blotchy, like the swelling round it.
@@ -30,7 +34,8 @@ void fragment() {
 	vec3 light = normalize(vec3(0.25, 0.85, 0.5));
 	float key = clamp(dot(NORMAL, light), 0.0, 1.0);
 	float sheen = pow(clamp(dot(reflect(-light, NORMAL), VIEW), 0.0, 1.0), 18.0);
-	vec3 col = skin * (0.42 + 0.5 * key + 0.12 * facing) + vec3(0.16) * sheen;
+	vec3 base = use_tex ? texture(skin_tex, UV * vec2(0.25, 0.2)).rgb * skin_tint.rgb : skin;
+	vec3 col = base * (0.42 + 0.5 * key + 0.12 * facing) + vec3(0.16) * sheen;
 	col *= 0.86 + 0.14 * smoothstep(0.04, 0.42, edge);
 	if (bruise > 0.0) {
 		float blotch = noise(lp.xy * 14.0) * 0.6 + noise(lp.xz * 30.0) * 0.4;
@@ -39,6 +44,6 @@ void fragment() {
 		vec3 hurt = mix(fresh, deep, smoothstep(0.2, 0.9, bruise)) * (0.5 + 0.45 * key + 0.25 * blotch);
 		col = mix(col, hurt, smoothstep(0.0, 0.5, bruise) * (0.75 + 0.25 * blotch));
 	}
-	float lash = (1.0 - smoothstep(0.018, 0.05, edge)) * smoothstep(0.15, 0.45, facing);
-	ALBEDO = mix(col, vec3(0.06, 0.03, 0.025), lash);
+	// No dark lash line (Artem): the lid edge is just skin.
+	ALBEDO = col;
 }

@@ -20,7 +20,9 @@ void fragment() {
 	if (dot(wp, top_cut.xyz) > top_cut.w || dot(wp, low_cut.xyz) > low_cut.w) discard;
 	float front = step(0.0, lp.z);
 	float p = length(lp.xy / pupil_r);
-	vec3 col = mix(iris * (0.8 + 0.25 * smoothstep(0.5, 1.0, p)), pupil, (1.0 - smoothstep(0.92, 1.0, p)) * front);
+	// Only the black pupil (Artem): no brown iris ring, the white shows around it.
+	if (p > 1.0 || front < 0.5) discard;
+	vec3 col = pupil;
 	float s = length((lp.xy - spark.xy) / spark.zw);
 	col = mix(col, vec3(1.0), (1.0 - smoothstep(0.8, 1.0, s)) * front);
 	ALBEDO = col;

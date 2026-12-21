@@ -259,8 +259,6 @@ func resize():
 func fx(kind,b,strong):
 	if kind!="hit": return
 	if b.profile.model_index==3: dolls[b.id].spill(strong,-B.xyz(b.dir,0))
-	# A landed super hook (the held right) knocks a tooth out onto the canvas.
-	if game and game.pair[1-b.id].charged_attack: dolls[b.id].knock_tooth(-B.xyz(b.dir,0).normalized())
 	# A hard shot leaves its mark on the face at once.
 	if strong: dolls[b.id].bruise_now(game and game.pair[1-b.id].charged_attack)
 	for i in (10 if low else (42 if strong else 16)):

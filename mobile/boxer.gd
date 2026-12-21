@@ -173,6 +173,9 @@ var feet := []
 var active := -1
 var next := 0
 var step_t := 0.0
+# Each footfall the knees take the weight: the body sinks a little and comes back up.
+var step_sink := 1.0   # 0..1 through the dip after the last footfall (1 = settled)
+var step_sink_depth := 0.0
 var origin:Vector2
 var head:Vector3
 var torso:Vector3
@@ -559,7 +562,8 @@ func advance(b,input,now,emit):
 	var braking=desired.dot(vel)<0 or desired.length_squared()<vel.length_squared()
 	leg_drive=move_toward(leg_drive,1.0 if desired and not braking else 0.0,DT*(10 if braking else 7))
 	var accel=20.0 if braking else lerpf(10,20,curve(leg_drive))
-	vel=vel.move_toward(desired,accel*DT*(.31 if stun else 1.0)*planted)
+	# In the ropes only the ropes act on him; leg braking would cancel their spring.
+	if rope_spring<0.0: vel=vel.move_toward(desired,accel*DT*(.31 if stun else 1.0)*planted)
 	if clinch_t>=0 and clinch_t<.16:
 		var shove=drive_curve(clinch_t/.16)-drive_curve((clinch_t-DT)/.16)
 		vel+=push_axis*shove
@@ -686,6 +690,7 @@ func release_charge(now):
 	return queued_charge
 
 func footwork(emit):
+	step_sink=minf(1.0,step_sink+DT/.36)
 	if rock_left>0: return
 	var stride=dir*(.292+.046*guard)+dir.orthogonal()*.2
 	var targets=[pos-stride+vel*.085,pos+stride+vel*.085]
@@ -703,6 +708,10 @@ func footwork(emit):
 		step_t=sat(step_t+DT/(.16-.05*gait))
 		feet[active]=xyz(origin.lerp(targets[active],curve(step_t)),sin(PI*step_t)*.126)
 		if step_t==1:
+			# One dip per stride (the lead foot's landing), a little deeper and slower.
+			if active==0:
+				step_sink=0.0
+				step_sink_depth=.02+.045*gait   # walking ~2 cm, running ~6 cm
 			active=-1
 			if gait>.52: emit.call("step",self,false)
 	for i in 2:
@@ -838,6 +847,8 @@ func pose(now,target_height):
 		flex-=.27*groin
 	flex+=bounce
 	if shove_t>0: bend+=.1*sin(PI*(1-shove_t/SHOVE))
+	# Weight onto the landing foot: quick sink, slower rise.
+	if step_sink<1.0: flex-=step_sink_depth*sin(PI*pow(step_sink,.7))
 	if bow_w>0:
 		bend+=.85*bow_w   # a deep bow from the waist
 		flex-=.1*bow_w
@@ -1245,9 +1256,17 @@ func resolve(b,c,now,emit):
 			b.rope_drive=dir.normalized()
 			b.rope_drive_timer=1.0
 			# Feet skid under him: friction bleeds the speed off (about 6 m/s² while stunned).
-			b.vel=b.rope_drive*6.6
+			# Launch fast enough to reach the ropes still moving ~2.5 m/s: v0² = v1² + 2·a·d.
+			var reach=INF
+			for i in 2:
+				if absf(b.rope_drive[i])>.05:
+					reach=minf(reach,((LIMIT[i]-.3)*signf(b.rope_drive[i])-b.pos[i])/b.rope_drive[i])
+			reach=clampf(reach,0.0,8.0)
+			var v0=minf(11.0,sqrt(3.2*3.2+2.0*8.0*reach))
+			b.vel=b.rope_drive*v0
 			b.rope_spring=-1.0
-			b.stun=maxf(b.stun,.58)
+			b.rope_drive_timer=(v0-3.2)/8.0+.5
+			b.stun=maxf(b.stun,b.rope_drive_timer)
 			b.daze=0.0
 			b.cancel_hands()
 			b.guard=0.0

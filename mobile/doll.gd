@@ -103,14 +103,17 @@ const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.9
 var expr=[[.2,0.0,0.0,0.0,-.06,0.0],[.2,0.0,0.0,0.0,-.06,0.0]]
 var expr_time=0.0
 # A super hook knocks out one upper tooth: it flies onto the canvas and leaves a gap.
-var tooth_out=false
 # A hard shot marks the face at once: [eye 0, eye 1 (hard hits land there), lips], 0..1.
 var knock=[0.0,0.0,0.0]
 const COUNT_SWAY=.6   # wobble on the knee before a counted-out fighter topples
-var tooth:MeshInstance3D
-var tooth_vel=Vector3.ZERO
-var tooth_spin=Vector3.ZERO
-var tooth_flying=false
+# Three big upper teeth; each landed super hook knocks one out onto the canvas.
+const TOOTH_ORDER=[1,2,0]
+var teeth_lost=0
+var open_smooth=0.0   # mouth opening, eased: the inside colour and tongue must not flicker
+var open_at=-1.0
+var inside=0.0   # 0 black slit .. 1 beige inside; switched with hysteresis so it never pulses
+var inside_on=false
+var loose=[]   # knocked-out teeth: {node, vel, spin, flying}
 
 # Average the normals of coincident vertices: the baked face parts were flat-shaded and showed facets up close.
 static func smooth(mi:MeshInstance3D):
@@ -189,7 +192,7 @@ func upgrade(parts,k=0):
 		holder.add_child(lid)
 		parts["lidroot"+str(j)]=holder
 		# Thicker brows, as in the reference sheet.
-		parts["brow"+str(j)].scale=Vector3(.58,.38,1.0)   # shorter AND flatter: x alone made the arc steep
+		parts["brow"+str(j)].scale=Vector3(.6,.76,1.0)   # shorter AND flatter: x alone made the arc steep
 		parts["brow"+str(j)].set_meta("x",parts["brow"+str(j)].position.x)
 		parts["brow"+str(j)].set_meta("rz",parts["brow"+str(j)].rotation.z)
 		# The baked lids were flat discs stretched in y; a soft mound around the eye reads as a real shiner.
@@ -219,8 +222,41 @@ func upgrade(parts,k=0):
 	# Mouth injuries on the modelled mouth: a bruised, swollen lip that splits and bleeds,
 	# and the gap a knocked-out tooth leaves. Lips, teeth, tongue by width.
 	var side=1.0 if id%2==0 else -1.0
+	# Lips and their injuries follow the mouth but not its squash: they live on a sibling node.
+	var lips=Node3D.new()
+	parts.mouth.get_parent().add_child(lips)
+	parts["lips"]=lips
 	var bits=parts.mouth.find_children("*","MeshInstance3D",false,false)
 	bits.sort_custom(func(x,y): return x.get_aabb().size.x>y.get_aabb().size.x)
+	# The white gum shield (Artem wants it back): shown only with the mouth open.
+	bits[1].visible=false
+	var guard=StandardMaterial3D.new()
+	guard.albedo_color=Color(.97,.97,.95)
+	guard.roughness=.35
+	bits[1].material_override=guard
+	parts["guard"]=bits[1]
+	parts["teeth"]=[bits[2]]   # tongue, hidden while the lips are shut
+	# Teeth wear an ivory enamel texture (Artem's picture), projected so the cut pieces need no UVs.
+	var enamel=StandardMaterial3D.new()
+	enamel.albedo_texture=preload("res://teeth.jpg")
+	enamel.uv1_triplanar=true
+	enamel.uv1_scale=Vector3(4,4,4)
+	enamel.roughness=.3
+	enamel.rim_enabled=true
+	enamel.rim=.25
+	var upper=[]
+	for n in 3:
+		# The old bar cut in three: same shape, narrowing toward the corners of the mouth.
+		var bar=bits[1].get_aabb()
+		var shape=slice_mesh(bits[1].mesh,bar.position.x+bar.size.x*n/3.0,bar.position.x+bar.size.x*(n+1)/3.0)
+		var t=MeshInstance3D.new()
+		t.mesh=shape
+		t.material_override=enamel
+		t.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		t.transform=bits[1].transform
+		parts.mouth.add_child(t)
+		upper.append(t)
+	parts["upper"]=upper
 	# A raised rim of the character's own skin round the mouth, as in the reference sheet.
 	var skin_mesh=parts.Face if parts.Face is MeshInstance3D and parts.Face.mesh else null
 	var skin_size=INF if skin_mesh else 0.0
@@ -230,25 +266,35 @@ func upgrade(parts,k=0):
 			skin_size=sz.x*sz.y*sz.z
 			skin_mesh=m
 	var ring=TorusMesh.new()
-	ring.inner_radius=.68
+	ring.inner_radius=.63
 	ring.outer_radius=1.0
-	ring.rings=28
-	ring.ring_segments=8
+	ring.rings=32
+	ring.ring_segments=10
 	var rim=MeshInstance3D.new()
 	rim.mesh=ring
 	rim.rotation.x=PI*.5
-	rim.scale=Vector3(.21,.13,.095)
-	rim.position=Vector3(0,0,.004)
+	# Cartoon lips: a wide, flat swell of skin whose outer slope melts into the face.
+	rim.scale=Vector3(.30,.06,.135)
 	rim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var lipmat=skin_mesh.get_active_material(0).duplicate() if skin_mesh else bits[0].get_active_material(0).duplicate()
 	rim.material_override=lipmat
-	parts.mouth.add_child(rim)
+	rim.visible=false   # Artem: no ring round the mouth
+	lips.add_child(rim)
 	parts["rim"]=rim
-	if not lipmat is BaseMaterial3D:
-		lipmat=bits[0].get_active_material(0).duplicate()
-		bits[0].material_override=lipmat
+	# Only the upper lip stands out a little: a soft swell of skin over the mouth.
+	var upper_lip=MeshInstance3D.new()
+	upper_lip.mesh=ball
+	upper_lip.material_override=lipmat
+	upper_lip.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	upper_lip.visible=false   # replaced by a bulge pushed out of the body mesh itself
+	lips.add_child(upper_lip)
+	parts["upperlip"]=upper_lip
+	lipmat=ShaderMaterial.new()
+	lipmat.shader=preload("res://mouth.gdshader")
+	# Cartoon mouth: black slit when shut, a shaded beige cavity when open (mouth.gdshader).
+	bits[0].material_override=lipmat
 	parts["lipmat"]=lipmat
-	parts["lipbase"]=lipmat.albedo_color
+	set_mouth_box(bits[0])
 	var lump=MeshInstance3D.new()
 	lump.mesh=ball
 	var swollen=ShaderMaterial.new()
@@ -257,7 +303,7 @@ func upgrade(parts,k=0):
 	lump.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lump.position=Vector3(side*.1,-.05,.012)
 	lump.visible=false
-	parts.mouth.add_child(lump)
+	lips.add_child(lump)
 	parts["lipswell"]=lump
 	var blood=StandardMaterial3D.new()
 	blood.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -276,7 +322,7 @@ func upgrade(parts,k=0):
 	hang.add_child(drip)
 	drip.position=Vector3(0,-.03,0)
 	hang.visible=false
-	parts.mouth.add_child(hang)
+	lips.add_child(hang)
 	parts["lipdrip"]=hang
 	var hole=MeshInstance3D.new()
 	var box=BoxMesh.new()
@@ -289,7 +335,7 @@ func upgrade(parts,k=0):
 	hole.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hole.position=Vector3(side*.05,.036,.036)
 	hole.visible=false
-	parts.mouth.add_child(hole)
+	lips.add_child(hole)
 	parts["toothgap"]=hole
 
 func upgrade_glove(g,hand):
@@ -414,6 +460,7 @@ func _init(pack,i,geo):
 			if sz.x*sz.y*sz.z>hide_size:
 				hide_size=sz.x*sz.y*sz.z
 				hide_best=m
+		if k==3 and not hide_best: hide_best=body.find_child("BodyMesh",true,false)
 		if hide_best:
 			var rim_mat=hide_best.get_active_material(0).duplicate()
 			if k==3:
@@ -421,20 +468,36 @@ func _init(pack,i,geo):
 				rim_mat=StandardMaterial3D.new()
 				rim_mat.albedo_color=Color(.86,.66,.4)
 				rim_mat.roughness=.85
-			elif rim_mat is BaseMaterial3D:
-				rim_mat.albedo_color=rim_mat.albedo_color*Color(.86,.86,.86)
 			parts.rim.material_override=rim_mat
-			if rim_mat is BaseMaterial3D:
-				parts.lipmat=rim_mat
-				parts.lipbase=rim_mat.albedo_color
+			parts.upperlip.material_override=rim_mat
+			swell_upper_lip(hide_best,parts.mouth,body)
+			for m in parts.mouth.get_children():
+				if m is MeshInstance3D and m.material_override==parts.lipmat: set_mouth_box(m)
+		# Lids and arms wear the body's own skin texture.
+		var body_tex:Texture2D=preload("res://shawarma_limb.png")
+		var body_tint=Color.WHITE
+		if k!=3 and hide_best:
+			var bm=hide_best.get_active_material(0)
+			if bm is BaseMaterial3D and bm.albedo_texture:
+				body_tex=bm.albedo_texture
+				body_tint=bm.albedo_color
+			elif bm is ShaderMaterial and bm.get_shader_parameter("skin"):
+				body_tex=bm.get_shader_parameter("skin")
+		parts.lipmat.set_shader_parameter("skin_tex",body_tex)
+		parts.lipmat.set_shader_parameter("skin_tint",body_tint)
+		for j in 2:
+			var lm=parts["lidroot"+str(j)].get_child(0).material_override
+			lm.set_shader_parameter("skin_tex",body_tex)
+			lm.set_shader_parameter("skin_tint",body_tint)
+			lm.set_shader_parameter("use_tex",true)
 		faces.append(parts)
 		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
 		var base=skin.get_child(0).mesh.surface_get_material(0)
 		var mat=ShaderMaterial.new()
 		mat.shader=preload("res://limb.gdshader")
-		mat.set_shader_parameter("skin",preload("res://shawarma_limb.png") if k==3 else base.albedo_texture)
-		mat.set_shader_parameter("tint",Color.WHITE if k==3 else base.albedo_color)
+		mat.set_shader_parameter("skin",body_tex)
+		mat.set_shader_parameter("tint",body_tint)
 		skins.append(mat)
 	for j in 2:
 		socks.append(make_sock(pack))
@@ -635,29 +698,167 @@ func fly_crumbs(dt):
 		if c.life<=0: c.node.visible=false
 
 # A super hook knocks an upper tooth out: it spins out of the mouth and bounces on the canvas.
+# Push the skin just above the mouth forward: the upper lip is part of the body, no seam.
+static var lip_meshes={}
+func swell_upper_lip(skin:MeshInstance3D,mouth:Node3D,root:Node3D):
+	var to_skin=rel_xform(skin,root).affine_inverse()*rel_xform(mouth,root)
+	# Centred on the mouth: the mouth slit cuts the swell lengthwise into upper and lower lip.
+	var c=to_skin*Vector3(0,0,0)
+	var ax=to_skin.basis.x
+	var ay=to_skin.basis.y
+	var az=to_skin.basis.z
+	var wx=.27*ax.length()
+	var wy=.13*ay.length()
+	var depth=.03*az.length()
+	# The mouth itself moves out onto the swell so the slit shows.
+	# The modelled mouth is flat; bend it round the body so the corners hug the cheeks from the side.
+	var radius=Vector2(c.x,c.z).length()/maxf(.001,to_skin.basis.z.length())
+	for m in mouth.find_children("*","MeshInstance3D",false,false):
+		# Also ride the swell: full height in the middle, none at the corners. The mouth is
+		# drawn at half depth (scale z .5), so its own z is doubled here.
+		if m.mesh is ArrayMesh or m.mesh is PrimitiveMesh: m.mesh=bend_mesh(m.mesh,radius,.03*2.0,.27)
+	ax=ax.normalized(); ay=ay.normalized(); az=az.normalized()
+	var key=skin.mesh.get_instance_id()
+	if not lip_meshes.has(key):
+		var src=skin.mesh
+		var out=ArrayMesh.new()
+		for si in src.get_surface_count():
+			var arr=src.surface_get_arrays(si)
+			# The body is coarse round the mouth: split those triangles twice so the swell is smooth.
+			for _round in 2: arr=refine_near(arr,c,ax,ay,wx*1.25,wy*1.25)
+			var verts:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+			var norms:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+			for i in verts.size():
+				var d=verts[i]-c
+				var u=d.dot(ax)/wx
+				var w=d.dot(ay)/wy
+				var t=u*u+w*w
+				if t>=1.0 or norms[i].dot(az)<.25 or absf(d.dot(az))>.2: continue
+				# A hill, not a dome: concave flanks narrowing to the top (Artem).
+				var r=maxf(sqrt(t),.02)
+				var hump=pow(1.0-r,1.7)
+				verts[i]+=az*depth*hump
+				# d(hump)/d(t), times 2 below for d(t)/du = 2u/wx
+				var slope=depth*(-1.7*pow(1.0-r,.7)/(2.0*r))*2.0
+				norms[i]=(norms[i]-ax*slope*u/wx-ay*slope*w/wy).normalized()
+			arr[Mesh.ARRAY_VERTEX]=verts
+			arr[Mesh.ARRAY_NORMAL]=norms
+			out.add_surface_from_arrays(src.surface_get_primitive_type(si),arr)
+			out.surface_set_material(si,src.surface_get_material(si))
+		lip_meshes[key]=out
+	skin.mesh=lip_meshes[key]
+
+# One x-range of a mesh, shrunk a touch about its own middle so the pieces show a gap.
+static func slice_mesh(src:Mesh,lo:float,hi:float)->ArrayMesh:
+	var out=ArrayMesh.new()
+	var mid=(lo+hi)*.5
+	for si in src.get_surface_count():
+		var arr=src.surface_get_arrays(si)
+		var verts:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+		var idx:PackedInt32Array=arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] else PackedInt32Array(range(verts.size()))
+		var keep=PackedInt32Array()
+		for i in range(0,idx.size(),3):
+			var cx=(verts[idx[i]].x+verts[idx[i+1]].x+verts[idx[i+2]].x)/3.0
+			if cx>=lo and cx<hi: keep.append_array([idx[i],idx[i+1],idx[i+2]])
+		for i in verts.size():
+			verts[i].x=mid+(verts[i].x-mid)*.93
+		arr[Mesh.ARRAY_VERTEX]=verts
+		arr[Mesh.ARRAY_INDEX]=keep
+		if keep.size(): out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	return out
+
+# Curve a mesh round a vertical axis radius r behind it: z falls off as x moves out.
+static func set_mouth_box(m:MeshInstance3D):
+	var b=m.mesh.get_aabb()
+	m.material_override.set_shader_parameter("box_c",b.get_center())
+	m.material_override.set_shader_parameter("box_h",(b.size*.5).max(Vector3(.0001,.0001,.0001)))
+
+static func bend_mesh(src:Mesh,r:float,hump:=0.0,hump_w:=1.0)->ArrayMesh:
+	var out=ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arr=src.surface_get_arrays(si)
+		var verts:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+		var norms:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+		for i in verts.size():
+			var a=verts[i].x/r
+			var d=r+verts[i].z
+			var t=minf(1.0,pow(verts[i].x/hump_w,2))
+			var lift=hump*pow(1.0-sqrt(t),1.7)+.012
+			verts[i]=Vector3(sin(a)*d,verts[i].y,cos(a)*d-r+lift)
+			if norms.size(): norms[i]=Basis(Vector3.UP,a)*norms[i]
+		arr[Mesh.ARRAY_VERTEX]=verts
+		if norms.size(): arr[Mesh.ARRAY_NORMAL]=norms
+		out.add_surface_from_arrays(src.surface_get_primitive_type(si),arr)
+		out.surface_set_material(si,src.surface_get_material(si))
+	return out
+
+# Split every triangle near c (inside the ellipse wx×wy) into four, sharing edge midpoints.
+static func refine_near(arr:Array,c:Vector3,ax:Vector3,ay:Vector3,wx:float,wy:float)->Array:
+	var verts:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+	var idx:PackedInt32Array=arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] else PackedInt32Array(range(verts.size()))
+	var extra={}
+	var mids={}
+	var out=PackedInt32Array()
+	var mid=func(i:int,j:int)->int:
+		var key=Vector2i(mini(i,j),maxi(i,j))
+		if mids.has(key): return mids[key]
+		var n=(arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		for slot in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_TEX_UV2,Mesh.ARRAY_COLOR]:
+			var a=arr[slot]
+			if a==null or a.size()==0: continue
+			var v=a[i].lerp(a[j],.5)
+			if slot==Mesh.ARRAY_NORMAL: v=v.normalized()
+			a.append(v)
+			arr[slot]=a
+		var tg=arr[Mesh.ARRAY_TANGENT]
+		if tg!=null and tg.size():
+			for q in 4: tg.append(lerpf(tg[i*4+q],tg[j*4+q],.5))
+			arr[Mesh.ARRAY_TANGENT]=tg
+		mids[key]=n
+		return n
+	for t in range(0,idx.size(),3):
+		var p0=idx[t]; var p1=idx[t+1]; var p2=idx[t+2]
+		var d=(verts[p0]+verts[p1]+verts[p2])/3.0-c
+		var u=d.dot(ax)/wx
+		var w=d.dot(ay)/wy
+		if u*u+w*w>1.0 or absf(d.dot(ax.cross(ay)))>.3:
+			out.append_array([p0,p1,p2])
+			continue
+		var m01=mid.call(p0,p1); var m12=mid.call(p1,p2); var m20=mid.call(p2,p0)
+		out.append_array([p0,m01,m20, m01,p1,m12, m20,m12,p2, m01,m12,m20])
+	arr[Mesh.ARRAY_INDEX]=out
+	return arr
+
+static func rel_xform(node:Node3D,root:Node3D)->Transform3D:
+	var t=Transform3D.IDENTITY
+	var n=node
+	while n and n!=root:
+		t=n.transform*t
+		n=n.get_parent() as Node3D
+	return t
+
 func knock_tooth(away:Vector3):
-	if tooth_out or not current or custom: return
-	tooth_out=true
-	if not tooth:
-		tooth=MeshInstance3D.new()
-		var shape=CapsuleMesh.new()
-		shape.radius=.024
-		shape.height=.075
-		shape.radial_segments=8
-		shape.rings=2
-		tooth.mesh=shape
-		var enamel=ShaderMaterial.new()
-		enamel.shader=preload("res://tooth.gdshader")
-		tooth.material_override=enamel
-		tooth.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		scene.add_child(tooth)
-	var mouth=faces[current.model_index].mouth
-	tooth.global_position=mouth.global_position+away*.12
-	tooth.rotation=Vector3.ZERO
-	tooth_vel=away*randf_range(2.2,2.8)+Vector3(0,randf_range(2.6,3.2),0)+away.cross(Vector3.UP)*randf_range(-.6,.6)
-	tooth_spin=Vector3(randf_range(-18,18),randf_range(-10,10),randf_range(-18,18))
-	tooth_flying=true
-	tooth.visible=true
+	return   # Artem: no teeth at all, nothing flies out
+	if teeth_lost>=3 or not current or custom: return
+	var which=faces[current.model_index].upper[TOOTH_ORDER[teeth_lost]]
+	teeth_lost+=1
+	# A proper little cartoon tooth flies out, not the cut-off piece of the row.
+	var node=MeshInstance3D.new()
+	var shape=CapsuleMesh.new()
+	shape.radius=.032
+	shape.height=.085
+	shape.radial_segments=12
+	shape.rings=4
+	node.mesh=shape
+	node.material_override=which.material_override
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(node)
+	node.global_position=which.global_position+away*.06
+	node.scale=Vector3(1.0,1.0,.72)
+	var vel=away*randf_range(1.6,2.1)+Vector3(0,randf_range(2.2,2.7),0)+away.cross(Vector3.UP)*randf_range(-.35,.35)
+	# Tumbles end over end about one axis, like a real flicked tooth.
+	var spin=away.cross(Vector3.UP).normalized()*randf_range(11,15)+Vector3(0,randf_range(-2,2),0)
+	loose.append({node=node,vel=vel,spin=spin,flying=true})
 
 # A hard hit (more so a super hook) bruises and swells the eye and lip right away.
 func bruise_now(super_hit):
@@ -666,31 +867,32 @@ func bruise_now(super_hit):
 	knock[2]=minf(1.0,knock[2]+(.6 if super_hit else .3))
 
 func restore_tooth():
-	tooth_out=false
-	tooth_flying=false
-	if tooth: tooth.visible=false
+	teeth_lost=0
+	for t in loose: t.node.queue_free()
+	loose.clear()
 
 func fly_tooth(dt):
-	if not tooth_flying: return
-	var p=tooth.global_position
 	var ground=shadow.global_position.y+.024
-	tooth_vel.y-=9.8*dt
-	p+=tooth_vel*dt
-	tooth.rotation+=tooth_spin*dt
-	# Off the ropes back into the ring.
-	if absf(p.x)>3.6: tooth_vel.x*=-.5; p.x=clampf(p.x,-3.6,3.6)
-	if p.z<-1.9 or p.z>1.6: tooth_vel.z*=-.5; p.z=clampf(p.z,-1.9,1.6)
-	if p.y<=ground:
-		p.y=ground
-		if tooth_vel.y<-.6:
-			# Bounce: a little hop each time, spinning less.
-			tooth_vel=Vector3(tooth_vel.x*.55,-tooth_vel.y*.38,tooth_vel.z*.55)
-			tooth_spin*=.5
-		else:
-			# Comes to rest lying on its side.
-			tooth_flying=false
-			tooth.rotation=Vector3(PI*.5,tooth.rotation.y,0)
-	tooth.global_position=p
+	for t in loose:
+		if not t.flying: continue
+		var p=t.node.global_position
+		t.vel.y-=9.8*dt
+		p+=t.vel*dt
+		if t.spin.length()>.01: t.node.global_basis=Basis(t.spin.normalized(),t.spin.length()*dt)*t.node.global_basis
+		# Off the ropes back into the ring.
+		if absf(p.x)>3.6: t.vel.x*=-.5; p.x=clampf(p.x,-3.6,3.6)
+		if p.z<-1.9 or p.z>1.6: t.vel.z*=-.5; p.z=clampf(p.z,-1.9,1.6)
+		if p.y<=ground:
+			p.y=ground
+			if t.vel.y<-.6:
+				# Bounce: a little hop each time, spinning less.
+				t.vel=Vector3(t.vel.x*.55,-t.vel.y*.38,t.vel.z*.55)
+				t.spin*=.5
+			else:
+				# Comes to rest lying on its side.
+				t.flying=false
+				t.node.rotation=Vector3(PI*.5,t.node.rotation.y,0)
+		t.node.global_position=p
 
 # Turn a point around the vertical axis through the fighter.
 static func spun(p,base,angle):
@@ -851,14 +1053,30 @@ func draw(a,game,jaw):
 	var blink=B.curve((cos(now*2.33+id*2)-.982)/.018)
 	# Visible bruising takes repeated damage and meaningful loss of health to build up.
 	var injury=B.sat((1.0-a.hp/100.0-.18)/.52)
-	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
+	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .24+.03*breath+1.6*grunt+.6*fatigue*breath+.5*fall+.45*a.ext+.25*a.wind,.5)   # half depth: hugs the face from the side
 	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
 	# Low blow: a tall, frozen "O" of agony.
-	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),1),B.curve(a.groin))
+	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),.5),B.curve(a.groin))
+	# Mostly shut; the lips part only to speak, grunt on a hit, exhale on a punch or pant.
+	var open_y=f.mouth.scale.y
+	var odt=clampf(now-open_at,0.0,.1) if open_at>=0.0 else 1.0
+	open_at=now
+	open_smooth=lerpf(open_smooth,open_y,1.0-exp(-odt*8.0))
+	f.lips.position=f.mouth.position
+	f.lips.rotation=f.mouth.rotation
+	f.rim.scale=Vector3(.30*f.mouth.scale.x,.06,.135*clampf(.35+.62*open_y,.45,2.3))
+	f.toothgap.visible=false
+	# Upper teeth hang from under the top lip and show only when the mouth opens.
+	var top=.072*open_y
+	for n in 3:
+		var t=f.upper[n]
+		t.visible=false   # no teeth (Artem)
+	for m in f.teeth: m.visible=inside>.5   # tongue only with the beige inside showing
+	f.guard.visible=inside>.5
 	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
-	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-1)
+	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-.6)
 	elif k==3: swing_filling(a,body,game)
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
@@ -879,17 +1097,20 @@ func draw(a,game,jaw):
 	var shut=maxf(maxf(wince*.95,fall*.94*(1-B.sat(a.lost*4))),0.0)
 	# Mouth injuries: the lip darkens and swells, then splits and bleeds.
 	if a.received==0:
-		if tooth_out: restore_tooth()
+		if teeth_lost or loose.size(): restore_tooth()
 		knock=[0.0,0.0,0.0]
 	var lip_hurt=maxf(B.sat((a.received-5)/7.0)*injury,knock[2])
-	f.lipmat.albedo_color=f.lipbase.lerp(Color(.32,.05,.2),.7*lip_hurt)
-	f.lipswell.visible=lip_hurt>.08
+	# White inside once the mouth opens (Artem); the shut line stays dark. No bruises on the mouth.
+	if open_smooth>.62: inside_on=true
+	elif open_smooth<.34: inside_on=false
+	inside=move_toward(inside,1.0 if inside_on else 0.0,odt/.15)
+	f.lipmat.set_shader_parameter("inside",inside)
+	f.lipswell.visible=false   # Artem: on the mouth only the bruise colour, no lump
 	var lip_grow=B.curve(lip_hurt)
 	f.lipswell.scale=Vector3(.11+.05*lip_grow,.07+.04*lip_grow,.05+.03*lip_grow)
 	f.lipswell.set_instance_shader_parameter("swell",lip_hurt)
-	f.lipdrip.visible=lip_hurt>.45
+	f.lipdrip.visible=false   # and no blood
 	f.lipdrip.scale=Vector3(1,.4+.9*B.sat((lip_hurt-.45)/.4),1)
-	f.toothgap.visible=tooth_out
 	fly_tooth(dt)
 	hull=body.transform
 	hull_kind=k
@@ -902,12 +1123,14 @@ func draw(a,game,jaw):
 		var eye_look=look+Vector2(-s*.3,.12)*a.groin
 		for m in f["pupils"+str(j)]: m.position=m.get_meta("rest")+Vector3(eye_look.x,eye_look.y,0)*f["eye_w"+str(j)]*.5
 		# Swelling narrows the eye itself; the lids take over every other kind of closing.
-		eye.scale.y=clampf(1-.6*swell+.25*a.groin,.3,1.3)
+		# A touch bigger than modelled.
+		eye.scale=Vector3(1.07,1.07*clampf(1-.6*swell+.25*a.groin,.3,1.3),1.07)
 		# Target: [upper lid, lid tilt (+ = inner corner down), lower lid, brow lift, brow angle].
-		var want=[.2,0.0,0.0,0.0,-.06,0.0]
-		for pose in [[tired,[.56,-.22,.18,.022,-.24,0.0]],[angry,[.36,.3,.06,-.016,.2,1.0]],
-				[smug,[.52,.12,.1,-.012,.2,.4] if j==id%2 else [.28,.3,.04,.05,-.1,0.0]],
-				[shout,[.4,.42,.25,-.024,.28,1.0]],[shock,[0.0,0.0,0.0,.062,-.16,0.0]]]:
+		# Lids rest half down (Artem). Brows stay level; they only frown for the moment of a punch.
+		var want=[.5,0.0,.27,0.0,0.0,0.0]
+		for pose in [[tired,[.66,-.22,.31,.022,0.0,0.0]],[angry,[.5,.2,.31,-.008,0.0,0.0]],
+				[smug,[.6,.12,.32,-.012,0.0,0.0] if j==id%2 else [.45,.2,.27,.03,0.0,0.0]],
+				[shout,[.45,.3,.31,-.012,0.0,0.0]],[shock,[0.0,0.0,0.0,.062,0.0,0.0]]]:
 			for n in 6: want[n]=lerpf(want[n],pose[1][n],pose[0])
 		var live=expr[j]
 		var ease=1.0-exp(-dt*14.0)
@@ -932,10 +1155,12 @@ func draw(a,game,jaw):
 		var brow=f["brow"+str(j)]
 		# Brows never sit still: a slow drift, a bob with the steps, knitted toward the nose in anger.
 		var drift=.004*sin(now*1.7+j*2.1+id)+.005*a.gait*sin(a.walk*2.0)
-		brow.position.y=1.318+live[3]+drift-.03*hold
+		brow.position.y=1.348+live[3]+drift-.03*hold
 		brow.position.x=brow.get_meta("x")-s*.024*live[5]
 		# Gentle tilts only (Artem: brows must not stand on end).
-		brow.rotation.z=.3*brow.get_meta("rz")+s*(.25*live[4]+.01*sin(now*1.3+j*1.7+id*2))
+		var frown=B.sat(a.ext*1.6+a.wind*.8)
+		brow.rotation.z=s*.07*frown
+		brow.position.x-=s*.012*frown
 		var socket=f["socket"+str(j)]
 		socket.visible=swell>.02
 		# Upper lid droops over the eye and the lower one bulges as the swelling grows.
@@ -950,7 +1175,7 @@ func draw(a,game,jaw):
 		var bruise=maxf(B.sat((trauma-1.5)/6.0)*injury,knock[j])
 		f["bruise"+str(j)].visible=bruise>.18
 		f["bruise"+str(j)].scale=Vector3.ONE*(.78+.36*bruise)
-		f["cut"+str(j)].visible=a.received>=7+j*2 and injury>.2
+		f["cut"+str(j)].visible=false   # Artem: no blood by the mouth
 		var foot=a.feet[j]
 		var kick=a.heel_height(j) if back else 0.0
 		var sole_turn=0.0
