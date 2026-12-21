@@ -145,11 +145,23 @@ body{background:#101428;overscroll-behavior:none}
    <g id="phone" stroke="#fff4d8"><rect x="20" y="11" width="24" height="42" rx="5" fill="#101426"/><path d="M29 48h6" stroke-width="2.5"/></g>
    <path d="M34 4A28 28 0 0 1 60 28m-7-5 7 6 3-9M30 60A28 28 0 0 1 4 36m7 5-7-6-3 9" stroke="#ffca40"/>
   </svg>
-  Поверните телефон горизонтально
+ <span id="turn-text">Поверните телефон горизонтально</span>
  </div>
  <div id="status-notice" role="alert"></div>
 </div>
 <script>
+// Russian for browsers set to Russian or Ukrainian, English for everyone else (?lang=en|ru to check).
+window.grillEN=(()=>{
+ const asked=new URLSearchParams(location.search).get('lang');
+ const code=(asked||navigator.language||'').toLowerCase();
+ return !/^(ru|uk)\b/.test(code);
+})();
+if(window.grillEN){
+ document.documentElement.lang='en';
+ document.getElementById('phase').textContent='Loading';
+ document.getElementById('rail').setAttribute('aria-label','Loading the game');
+ document.getElementById('turn-text').textContent='Turn your phone sideways';
+}
 // Shared with the engine patch in publish.cjs: canvas size and touch mapping follow this.
 window.grillTurn=()=>window.grillViewport.turned;
 // Some mobile browsers report the new orientation before the viewport has settled.
@@ -216,7 +228,7 @@ function reportProgress(current,total){
  pct.textContent=value+'%';
  fill.style.width=value+'%';
  rail.setAttribute('aria-valuenow',value);
- if(value===100)phaseText.textContent='Готовим ринг';
+ if(value===100)phaseText.textContent=window.grillEN?'Preparing the ring':'Готовим ринг';
 }
 function dismiss(){
  reportProgress(1,1);
@@ -245,7 +257,7 @@ function failed(error){
  splash.classList.add('failed');
  const msg=document.getElementById('status-notice');
  msg.style.display='block';
- msg.textContent='Не удалось загрузить игру. Обновите страницу.\n'+String(error?.message||error);
+ msg.textContent=(window.grillEN?'The game failed to load. Reload the page.':'Не удалось загрузить игру. Обновите страницу.')+'\n'+String(error?.message||error);
 }
 </script>
 <script>
@@ -271,7 +283,7 @@ function failed(error){
 <script>
 // Inlined by publish.cjs so even a cached home-screen URL can discover a new build.
 const initialVersionCheck=(()=>{
- const current='852cfa2f4bae35f8';
+ const current='9060fac5e82b9213';
  const root=document.documentElement;
  let checking=false,leaving=false,lastCheck=0;
  function safe(starting,returning){
@@ -320,10 +332,10 @@ const initialVersionCheck=(()=>{
 })();
 
 </script>
-<script src="index.js?v=64da2361456968ef" onerror="failed('index.js')"></script>
+<script src="index.js?v=b70ea48f75a4e1f6" onerror="failed('index.js')"></script>
 
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":49428336,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":49438376,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 try {
  const missing=Engine.getMissingFeatures({threads:GODOT_THREADS_ENABLED});
@@ -340,6 +352,14 @@ try {
 <script>
 (()=>{
  const btn=document.getElementById('screen'),root=document.documentElement;
+ if(window.grillEN){
+  const help=document.getElementById('help');
+  help.querySelector('strong').textContent='Play without the Safari bars';
+  const p=help.querySelectorAll('p');
+  p[0].textContent='On iPhone, open this page in Safari, tap Share and choose Add to Home Screen. Turn on Open as Web App if you see that switch.';
+  p[1].textContent='Tap Add and start the game from the new icon.';
+  help.querySelector('button').textContent='Got it';
+ }
  if(navigator.maxTouchPoints&&document.fullscreenEnabled&&!matchMedia('(display-mode:fullscreen)').matches){
   window.addEventListener('pointerup',async e=>{
    if(!e.isTrusted||btn.contains(e.target)||document.fullscreenElement)return;
@@ -362,7 +382,7 @@ try {
  };
  function update(){
   const active=!!(document.fullscreenElement||document.webkitFullscreenElement);
-  btn.title=active?'Выйти из полного экрана':'На весь экран';
+  btn.title=window.grillEN?(active?'Exit full screen':'Full screen'):(active?'Выйти из полного экрана':'На весь экран');
   btn.setAttribute('aria-label',btn.title);
   btn.querySelector('path').setAttribute('d',active?'M9 3V9H3M21 9H15V3M15 21V15H21M3 15H9V21':'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15');
  }
