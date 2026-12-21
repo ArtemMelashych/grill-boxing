@@ -36,6 +36,12 @@ func _ready():
 	crowd.stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
 	crowd.stream.loop_end=roundi(crowd.stream.get_length()*crowd.stream.mix_rate)
 	crowd.volume_db=-32
+	# Dizzy birds: a synthesised chirping loop (fx/chirp.wav), on while any bird is out.
+	birdsong=channel()
+	birdsong.stream=load("res://fx/chirp.wav")
+	birdsong.stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+	birdsong.stream.loop_end=roundi(birdsong.stream.get_length()*birdsong.stream.mix_rate)
+	birdsong.volume_db=-9
 	announcer=channel()
 	voice=channel()
 	for i in 10: pool.append(channel())
@@ -55,6 +61,13 @@ func _ready():
 			for i in lines[key].size(): pending.append("%s-%s"%[key,i])
 		else:
 			lines.erase(key)
+
+var birdsong:AudioStreamPlayer
+func chirp(want):
+	if not birdsong: return
+	want=want and on and not paused
+	if want and not birdsong.playing: birdsong.play()
+	elif not want and birdsong.playing: birdsong.stop()
 
 func mute():
 	on=not on

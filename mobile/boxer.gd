@@ -5,6 +5,10 @@ const DT = 1.0/120
 const LIMIT = Vector2(4.05,1.94)
 # Rope lines (x for the side ropes, z for the front and back ones).
 const ROPE = Vector2(4.66,2.57)
+const ROPE_LOAD = [.08,.33,1.0,.23]
+const ROPE_RADIUS = .044
+const ROPE_STEP = .473
+const ROPE_LOW = .36
 const START = [.064,.162,.176]
 const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
@@ -137,6 +141,7 @@ func energy_limit() -> float:
 	return clampf(50.0+hp,51.0,100.0)
 var damage := [0.0,0.0]
 var received := 0
+var wig_lost := false
 var score := 0.0
 var wins := 0
 var guard := 0.0
@@ -176,6 +181,7 @@ var step_t := 0.0
 # Each footfall the knees take the weight: the body sinks a little and comes back up.
 var step_sink := 1.0   # 0..1 through the dip after the last footfall (1 = settled)
 var step_sink_depth := 0.0
+var sink_off := 0.0   # the dip actually applied, eased so fast strides never jitter
 var origin:Vector2
 var head:Vector3
 var torso:Vector3
@@ -285,6 +291,7 @@ func _init(index,data,old=null):
 		hp=minf(100,old.hp+24)
 		damage=old.damage.duplicate()
 		received=old.received
+		wig_lost=old.wig_lost
 		wins=old.wins
 		fouls=old.fouls
 	energy=energy_limit()
@@ -690,7 +697,9 @@ func release_charge(now):
 	return queued_charge
 
 func footwork(emit):
-	step_sink=minf(1.0,step_sink+DT/.36)
+	step_sink=minf(1.0,step_sink+DT/.42)
+	var sink_goal=step_sink_depth*sin(PI*pow(step_sink,.7)) if step_sink<1.0 else 0.0
+	sink_off=lerpf(sink_off,sink_goal,1.0-exp(-DT/.09))
 	if rock_left>0: return
 	var stride=dir*(.292+.046*guard)+dir.orthogonal()*.2
 	var targets=[pos-stride+vel*.085,pos+stride+vel*.085]
@@ -710,7 +719,8 @@ func footwork(emit):
 		if step_t==1:
 			# One dip per stride (the lead foot's landing), a little deeper and slower.
 			if active==0:
-				step_sink=0.0
+				# A dip still going is not restarted: fast running would only shiver.
+				if step_sink>=.8: step_sink=0.0
 				step_sink_depth=.02+.045*gait   # walking ~2 cm, running ~6 cm
 			active=-1
 			if gait>.52: emit.call("step",self,false)
@@ -848,7 +858,7 @@ func pose(now,target_height):
 	flex+=bounce
 	if shove_t>0: bend+=.1*sin(PI*(1-shove_t/SHOVE))
 	# Weight onto the landing foot: quick sink, slower rise.
-	if step_sink<1.0: flex-=step_sink_depth*sin(PI*pow(step_sink,.7))
+	flex-=sink_off
 	if bow_w>0:
 		bend+=.85*bow_w   # a deep bow from the waist
 		flex-=.1*bow_w
@@ -1020,18 +1030,20 @@ func clamp_gloves_to_ropes():
 	for i in 2:
 		var glove:Vector3=fists[i]
 		for axis in 2:
-			var margin=ROPE[axis]-profile.glove_radius-.035
-			var side=signf(glove[axis])
-			var contact=absf(glove[axis])>=ROPE[axis]-profile.glove_radius-.045
+			# Ring coordinates are (x,z). The glove's y is its height.
+			var component=Vector3.AXIS_X if axis==0 else Vector3.AXIS_Z
+			var margin=ROPE[axis]-profile.glove_radius-ROPE_RADIUS
+			var side=signf(glove[component])
+			var contact=absf(glove[component])>=ROPE[axis]-profile.glove_radius-.045
 			if not contact: continue
-			var rope_id=clampi(roundi((glove.y-.36)/.473),0,3)
-			var rope_height=.36+rope_id*.473
-			if absf(glove.y-rope_height)>.23: continue
+			var rope_id=clampi(roundi((glove.y-ROPE_LOW)/ROPE_STEP),0,3)
+			var rope_height=ROPE_LOW+rope_id*ROPE_STEP
+			if absf(glove.y-rope_height)>profile.glove_radius+ROPE_RADIUS: continue
 			var id=axis*2+(1 if side>0 else 0)
 			var activity=ext if attack>=0 else .18
 			rope_push[id]=maxf(rope_push[id],.28+.72*activity)
 			rope_at[id]=glove.z if axis==0 else -glove.x
-			glove[axis]=clampf(glove[axis],-margin,margin)
+			glove[component]=clampf(glove[component],-margin,margin)
 		fists[i]=glove
 
 # Where a glove rests on the rope while hanging: either side of him along the rope line.
@@ -1203,6 +1215,7 @@ func resolve(b,c,now,emit):
 				b.super_times=[]
 				b.knock_down(dir,maxi(h,1),impulse,true)
 		b.received+=1
+		if charged and b.profile.model_index==1: b.wig_lost=true
 		b.damage[int(hard)]+=1.32 if hard else 1.0
 		b.stun=.233 if hard else .142
 		b.hurt=now

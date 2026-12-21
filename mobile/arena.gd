@@ -99,13 +99,13 @@ func _ready():
 			for i in 4:
 				var rope=MeshInstance3D.new()
 				var mesh=CylinderMesh.new()
-				mesh.top_radius=.044
-				mesh.bottom_radius=.044
+				mesh.top_radius=B.ROPE_RADIUS
+				mesh.bottom_radius=B.ROPE_RADIUS
 				mesh.radial_segments=8
 				mesh.rings=15
 				mesh.height=half*2
 				rope.mesh=mesh
-				rope.position=Vector3(4.66*s if axis==0 else 0.0,.36+i*.473,2.57*s if axis else 0.0)
+				rope.position=Vector3(B.ROPE.x*s if axis==0 else 0.0,B.ROPE_LOW+i*B.ROPE_STEP,B.ROPE.y*s if axis else 0.0)
 				rope.basis=Basis(Vector3.UP,PI/2 if axis==0 else 0.0)*Basis(Vector3.BACK,PI/2)
 				var mat=ShaderMaterial.new()
 				mat.shader=preload("res://rope.gdshader")
@@ -331,9 +331,11 @@ func update(game,dt,sound):
 			dolls[p.id].show_in_lobby(true)
 			continue
 		dolls[p.id].draw(p,game,sound.jaw(p.id))
+	update_ropes(game,dt)
 	for p in game.pair:
 		if dolls[p.id].concealed: continue
-		dolls[p.id].fit_gloves(p,dolls[1-p.id])
+		dolls[p.id].fit_gloves(p,dolls[1-p.id],ropes)
+	if sound.has_method("chirp"): sound.chirp(dolls[0].birds_singing or dolls[1].birds_singing)
 	if drops_alive:
 		drops_alive=false
 		var mm=drop_draw.multimesh
@@ -369,6 +371,8 @@ func update(game,dt,sound):
 	if update_fans:
 		last_fans=now
 		sync_fans()
+
+func update_ropes(game,dt):
 	for r in ropes:
 		var load_force=0.0
 		var weight=0.0
@@ -393,7 +397,9 @@ func update(game,dt,sound):
 			if force>load_force:
 				load_force=force
 				r.at=p.rope_at[hand_id] if p.rope_push[hand_id]>0.0 else (p.pos.y if r.axis==0 else -p.pos.x)
-		var elapsed=minf(dt,.1)
+		var span=B.ROPE[1-r.axis]
+		r.at=clampf(r.at,.01-span,span-.01)
+		var elapsed=minf(dt,.1) if game.phase!="pause" else 0.0
 		while elapsed>0:
 			var step=minf(elapsed,B.DT)
 			r.speed+=((load_force-r.bend)*288-10*r.speed)*step
@@ -404,7 +410,7 @@ func update(game,dt,sound):
 		if hanging: hanging.rope_deflection=Vector2(r.bend,r.sag)
 		for index in 4:
 			var mat=r.mats[index]
-			var load_ratio=[.08,.33,1.0,.23][index]
+			var load_ratio=B.ROPE_LOAD[index]
 			mat.set_shader_parameter("pressure",r.bend*lerpf(1,load_ratio,B.sat(r.sag*6)))
 			mat.set_shader_parameter("sag",r.sag*load_ratio)
 			mat.set_shader_parameter("center",r.at)

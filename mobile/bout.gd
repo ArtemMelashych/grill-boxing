@@ -127,7 +127,7 @@ func move_referee():
 		var step=current.move_toward(target,DT*3.4)
 		# Never through the man on the canvas: keep off his whole body, not just his centre.
 		# On one knee he leans out over his front foot, so that counts as body too.
-		var lying_to=fallen.pos+(fallen.fall_dir.normalized()*1.5 if fallen_lying(fallen) and fallen.fall_dir.length()>.01 else front*.45*fallen.kneel)
+		var lying_to=body_end(fallen) if fallen_lying(fallen) and fallen.fall_dir.length()>.01 else fallen.pos+front*.45*fallen.kneel
 		var closest=Geometry2D.get_closest_point_to_segment(step,fallen.pos,lying_to)
 		var off=step-closest
 		var clear=fallen.profile.body_radius+.72
@@ -166,17 +166,15 @@ func move_referee():
 		var candidate=(middle+Vector2(cos(angle),sin(angle))*1.85).clamp(Vector2(-3.5,-1.7),Vector2(3.5,1.3))
 		var safe=true
 		for fighter in pair:
-			if candidate.distance_to(fighter.pos)<fighter.profile.body_radius+1.12: safe=false
+			if keep_off(candidate,fighter,fighter.profile.body_radius+1.12)!=candidate: safe=false
 		var score=candidate.distance_to(current)+maxf(0,candidate.y-middle.y)*1.5
 		if safe and score<best:
 			best=score
 			goal=candidate
 	var next=current.move_toward(goal,DT*2.35)
 	for fighter in pair:
-		var away=next-fighter.pos
-		var radius=fighter.profile.body_radius+1.12
-		if away.length()<radius:
-			next=fighter.pos+(away.normalized() if away.length()>.001 else Vector2.UP)*radius
+		# A knocked-out man still lies there after the bout: keep off all of him.
+		next=keep_off(next,fighter,fighter.profile.body_radius+(.72 if fallen_lying(fighter) else 1.12))
 	next=next.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
 	referee_speed=current.distance_to(next)/DT
 	referee_x=next.x
@@ -186,6 +184,17 @@ func move_referee():
 # If that spot is off the canvas or too close to the other fighter, he swings round a little.
 const REF_COUNT_GAP=1.85
 func fallen_lying(fallen): return fallen.knockdown_fall or fallen.hp<=0 or fallen.face_down
+# The far end of a man's body on the canvas: his head lies along the fall on his back,
+# against it when he toppled forward from the knee. Standing, just his own spot.
+func body_end(b):
+	if not fallen_lying(b) or b.fall_dir.length()<.01: return b.pos
+	return b.pos+b.fall_dir.normalized()*(-1.35 if b.face_down else 1.55)
+# Push a point off a fighter's whole body (a capsule from his feet to his head when he lies).
+func keep_off(point,b,clear):
+	var closest=Geometry2D.get_closest_point_to_segment(point,b.pos,body_end(b))
+	var off=point-closest
+	if off.length()>=clear: return point
+	return closest+(off.normalized() if off.length()>.001 else Vector2.UP)*clear
 func referee_spot(fallen):
 	var other=pair[1-fallen.id]
 	var along=fallen.fall_dir.normalized() if fallen.fall_dir.length()>.01 else -fallen.dir
@@ -438,8 +447,12 @@ func celebrate():
 		var on_lap=Vector2(cos(angle)*LAP.x,sin(angle)*LAP.y)
 		var goal=lap_from.lerp(on_lap,Boxer.curve((t-.55)/.5))
 		# Never through the kneeling loser.
-		var clear=a.profile.body_radius+other.profile.body_radius+.25
-		if goal.distance_to(other.pos)<clear: goal=other.pos+(goal-other.pos).normalized()*clear
+		# Never through the loser, kneeling or flat out (his whole length when he lies).
+		goal=keep_off(goal,other,a.profile.body_radius+other.profile.body_radius+.25)
+		# ...nor through the referee.
+		var ref=Vector2(referee_x,referee_z)
+		var ref_clear=a.profile.body_radius+.45
+		if goal.distance_to(ref)<ref_clear: goal=ref+((goal-ref).normalized() if goal!=ref else Vector2.DOWN)*ref_clear
 		goal=goal.clamp(-Boxer.LIMIT,Boxer.LIMIT)
 		a.vel=(goal-a.pos)/DT
 		a.pos=goal

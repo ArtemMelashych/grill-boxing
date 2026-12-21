@@ -38,7 +38,7 @@ func clearance(point:Vector3,radius:float,outside:Vector3) -> Vector3:
 # Resolve after both animated body transforms are current. Keep combat hitboxes independent.
 const GLOVE_SOLID=.52   # glove centres never closer than this
 const GLOVE_TOUCH=.6   # padding starts to squash inside this
-func fit_gloves(a,opponent):
+func fit_gloves(a,opponent,ropes):
 	if custom: return
 	for j in 2:
 		var g=gloves[j]
@@ -69,15 +69,67 @@ func fit_gloves(a,opponent):
 					var squash=clampf((GLOVE_TOUCH-dist)*.55,0.0,.05)
 					shells[j].material_override.set_shader_parameter("press",Vector4(normal.x,normal.y,normal.z,squash))
 					loaded_pad[j]=true
+		if not a.over:
+			g.position=ring_clearance(g.position,g.basis,j,ropes)
 		var push=g.position-original
 		if push.length_squared()>.000001:
 			arms[j].set_instance_shader_parameter("joint",elbows[j]+push*.48)
 			arms[j].set_instance_shader_parameter("tip",g.position-g.basis.z.normalized()*.17)
+
+# Project the palm, thumb and the two rims of the cuff onto the ring axes.
+# Do this after glove/body separation, which can move the drawn glove well
+# beyond the simulation fist. Most frames never reach the narrow phase.
+static func ring_clearance(p:Vector3,axes:Basis,hand:int,ropes:Array) -> Vector3:
+	if p.y>.39 and absf(p.x)<B.ROPE.x-.64 and absf(p.z)<B.ROPE.y-.64: return p
+	var sign_hand=2*hand-1
+	var thumb=axes*Vector3(.158*sign_hand,-.101,.015)
+	var palm=axes*Vector3(-.013*sign_hand,.006,.064)
+	var rim=Vector3(Vector2(axes.x.x,axes.y.x).length(),Vector2(axes.x.y,axes.y.y).length(),Vector2(axes.x.z,axes.y.z).length())*.148
+	var low=(palm-Vector3.ONE*.257).min(thumb-Vector3.ONE*.142)
+	var high=(palm+Vector3.ONE*.257).max(thumb+Vector3.ONE*.142)
+	low=low.min(-axes.z*.279-rim).min(-axes.z*.131-rim)
+	high=high.max(-axes.z*.279+rim).max(-axes.z*.131+rim)
+	p.y=maxf(p.y,.008-low.y)
+	for axis in 2:
+		var c=Vector3.AXIS_X if axis==0 else Vector3.AXIS_Z
+		var side=signf(p[c])
+		var extent=high[c] if side>0 else -low[c]
+		var near=absf(p[c])+extent
+		if near<B.ROPE[axis]-.27: continue
+		var r=ropes[axis*2+int(side>0)]
+		var span=B.ROPE[1-axis]
+		var along=p.z if axis==0 else -p.x
+		var start=along+(low.z if axis==0 else -high.x)
+		var end=along+(high.z if axis==0 else -low.x)
+		# Same triangular deflection as rope.gdshader, evaluated across
+		# the whole glove. Only allow the space the rope has actually yielded.
+		var w=clampf(minf((span+start)/(span+r.at),(span-end)/(span-r.at)),0,1)
+		var limit=B.ROPE[axis]+.50
+		for line in 4:
+			var h=B.ROPE_LOW+line*B.ROPE_STEP
+			var sag=r.sag*B.ROPE_LOAD[line]
+			if p.y+high.y<minf(h,h-sag)-B.ROPE_RADIUS or p.y+low.y>maxf(h,h-sag)+B.ROPE_RADIUS: continue
+			var bend=r.bend*lerpf(1,B.ROPE_LOAD[line],B.sat(r.sag*6))
+			limit=minf(limit,B.ROPE[axis]+minf(bend,bend*w)-B.ROPE_RADIUS-.008)
+		p[c]=side*minf(absf(p[c]),limit-extent)
+	# The padded posts are .343 x .350 m in boxing.glb.
+	if p.y+low.y<2.06:
+		var limits=B.ROPE-Vector2(.178,.18)
+		var x=absf(p.x)+(high.x if p.x>0 else -low.x)-limits.x
+		var z=absf(p.z)+(high.z if p.z>0 else -low.z)-limits.y
+		if x>0 and z>0:
+			if x<z: p.x-=signf(p.x)*x
+			else: p.z-=signf(p.z)*z
+	return p
+
 var arms=[]
 var legs=[]
 var skins=[]
 var shadow
 var stars
+var birds=[]   # {node, home, wings:[l,r]}
+var dizzy_t=-1.0   # seconds the birds have been out (-1: not shown)
+var dizzy_at=0.0
 var scene
 var custom
 var current
@@ -232,7 +284,7 @@ func upgrade(parts,k=0):
 	bits[1].visible=false
 	var guard=StandardMaterial3D.new()
 	guard.albedo_color=Color(.97,.97,.95)
-	guard.roughness=.35
+	guard.roughness=.7
 	bits[1].material_override=guard
 	parts["guard"]=bits[1]
 	parts["teeth"]=[bits[2]]   # tongue, hidden while the lips are shut
@@ -444,18 +496,20 @@ func _init(pack,i,geo):
 				rind.set_shader_parameter("skin",preload("res://zucchini-atlas.jpg"))
 				shell.material_override=rind
 		if k==1:
-			setup_winter_hat(body)
+			put_wig(body)   # Artem: a blond wig instead of the Santa hat (and no beard)
 		shorts.append(pack.find_child("Shorts"+tag,true,false))
 		var parts={}
 		for key in ["Face","nose","mouth","Beard" if k==1 else "Ribbon","e0","e1","brow0","brow1","socket0","socket1","cut0","cut1","bruise0","bruise1"]:
 			parts[key]=body.find_child(key+tag,true,false)
 		upgrade(parts,k)
 		parts.nose.visible=false   # no noses on anyone (Artem, 2026-12-21)
+		if k==1: parts.Beard.visible=false   # beard and moustache off the pickle
 		# The mouth rim wears the body's own skin.
 		var hide_best=null
 		var hide_size=0.0
 		for m in body.find_children("*","MeshInstance3D",true,false):
 			if not m.mesh or m.get_parent()!=body and not m.get_parent().name.begins_with("Body"): continue
+			if not m.visible or m.name=="Wig": continue   # the hidden Santa hat and the wig are not skin
 			var sz=m.get_aabb().size
 			if sz.x*sz.y*sz.z>hide_size:
 				hide_size=sz.x*sz.y*sz.z
@@ -515,6 +569,94 @@ func _init(pack,i,geo):
 		pack.add_child(shadow)
 	shadow.rotation.x=-PI/2
 	shadow.get_child(0).cast_shadow=0
+	make_birds()
+
+# Dizzy birds circle the head instead of stars (Artem): all yellow; after a few laps
+# they leave one after another and fly out of the picture.
+func make_birds():
+	for c in stars.get_children():
+		if c.has_meta("bird"): c.free()   # the second fighter's stars are a copy of the first's, birds and all
+		elif c is GeometryInstance3D: c.hide()
+	var body_mesh=SphereMesh.new()
+	body_mesh.radius=.075; body_mesh.height=.15; body_mesh.radial_segments=12; body_mesh.rings=6
+	var head_mesh=SphereMesh.new()
+	head_mesh.radius=.05; head_mesh.height=.1; head_mesh.radial_segments=10; head_mesh.rings=5
+	var beak_mesh=CylinderMesh.new()
+	beak_mesh.top_radius=0.0; beak_mesh.bottom_radius=.02; beak_mesh.height=.05; beak_mesh.radial_segments=6
+	var eye_mesh=SphereMesh.new()
+	eye_mesh.radius=.012; eye_mesh.height=.024; eye_mesh.radial_segments=6; eye_mesh.rings=3
+	var wing_mesh=PrismMesh.new()
+	wing_mesh.size=Vector3(.12,.012,.08)
+	var orange=StandardMaterial3D.new(); orange.albedo_color=Color(.95,.45,.05)
+	var black=StandardMaterial3D.new(); black.albedo_color=Color(.05,.05,.05)
+	var feather=StandardMaterial3D.new(); feather.albedo_color=Color(.86,.66,.06); feather.roughness=.7
+	for n in 3:
+		var bird=Node3D.new()
+		bird.set_meta("bird",true)
+		var ang=TAU*n/3.0
+		var home=Vector3(cos(ang)*.45,.04*sin(ang*2.0),sin(ang)*.45)
+		bird.position=home
+		bird.rotation.y=-ang   # beak along the orbit
+		stars.add_child(bird)
+		for p in [[body_mesh,Vector3.ZERO,feather],[head_mesh,Vector3(0,.06,-.07),feather],[eye_mesh,Vector3(.03,.075,-.105),black],[eye_mesh,Vector3(-.03,.075,-.105),black]]:
+			var mi=MeshInstance3D.new(); mi.mesh=p[0]; mi.position=p[1]; mi.material_override=p[2]
+			mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bird.add_child(mi)
+		var beak=MeshInstance3D.new(); beak.mesh=beak_mesh; beak.material_override=orange
+		beak.position=Vector3(0,.055,-.13); beak.rotation.x=-PI/2
+		beak.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bird.add_child(beak)
+		var pair_=[]
+		for side in [-1.0,1.0]:
+			var pivot=Node3D.new(); pivot.position=Vector3(side*.05,.03,0)
+			bird.add_child(pivot)
+			var w=MeshInstance3D.new(); w.mesh=wing_mesh; w.material_override=feather
+			w.position=Vector3(side*.06,0,0)
+			w.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pivot.add_child(w)
+			pair_.append(pivot)
+		birds.append({node=bird,home=home,ang=ang,wings=pair_})
+
+const BIRDS_GAP=.35    # each bird leaves this much after the one before
+
+# The birds circle while the fighter is dazed and fly off one by one once he starts to get
+# up, or, on a knockout, once the referee announces the winner. They sing while they are out.
+var birds_singing=false
+func fly_birds(dazed,leave):
+	# Wall time: the fight clock stands still during the count.
+	var wall=Time.get_ticks_msec()*.001
+	var dt=clampf(wall-dizzy_at,0.0,.1)
+	dizzy_at=wall
+	if leave and dizzy_t<0.0 and stars.visible: dizzy_t=0.0
+	elif dizzy_t>=0.0: dizzy_t+=dt
+	var gone=dizzy_t>BIRDS_GAP*birds.size()+2.5
+	if not dazed and (dizzy_t<0.0 or gone):
+		stars.visible=false
+		dizzy_t=-1.0
+		birds_singing=false
+		return
+	if gone:
+		stars.visible=false
+		birds_singing=false
+		return
+	stars.visible=true
+	birds_singing=true
+	for n in birds.size():
+		var bd=birds[n]
+		var flap=sin(wall*22.0+n*2.1)*.75
+		bd.wings[0].rotation.z=-flap
+		bd.wings[1].rotation.z=flap
+		var go=dizzy_t-n*BIRDS_GAP if dizzy_t>=0.0 else 0.0
+		if go<=0.0:
+			bd.node.visible=true
+			bd.node.position=bd.home
+			bd.node.rotation=Vector3(0,-bd.ang,0)
+			continue
+		# Off it goes: out and up, speeding up, nose turning outward, then gone.
+		var out=Vector3(cos(bd.ang),0,sin(bd.ang))
+		bd.node.position=bd.home+out*(1.2*go+1.6*go*go)+Vector3.UP*(.9*go+1.2*go*go)
+		bd.node.rotation=Vector3(-.5*minf(go*3.0,1.0),-bd.ang+minf(go*3.0,1.0)*PI*.5,0)
+		bd.node.visible=go<2.5
 
 # The shadow pass costs a draw per caster: only the big moving shapes are worth it,
 # face details and boots stay out (the blob shadow covers the feet).
@@ -557,6 +699,81 @@ func make_sock(pack):
 		part.scale=[Vector3(.215,.185,.411),Vector3(.202,.28,.211),Vector3(.224,.088,.226)][i]
 		sock.add_child(part)
 	return sock
+
+# Hollow hairpiece and the dried cucumber stem from art/pickle/build.py.
+var wig:MeshInstance3D
+var stem:MeshInstance3D
+var wig_home:Transform3D
+var wig_start:Transform3D
+var wig_end:Vector3
+var wig_time:float
+var wig_round:int
+
+func put_wig(body):
+	for part in body.find_children("*","MeshInstance3D",false,false):
+		if part.get_aabb().position.y>1.35: part.hide()   # Santa hat, its fur and the band
+	var src=preload("res://hair.glb").instantiate()
+	var mi:MeshInstance3D=src.find_child("Hair",true,false)
+	wig=MeshInstance3D.new()
+	wig.mesh=mi.mesh
+	stem=MeshInstance3D.new()
+	stem.mesh=src.find_child("Stem",true,false).mesh
+	src.free()
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://hair.gdshader")
+	wig.material_override=mat
+	wig.position=Vector3(0,1.3,0)
+	wig.scale=Vector3(.48,.48,.48)
+	wig.name="Wig"
+	wig.lod_bias=2.5
+	wig.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # self-shadow striped it (acne)
+	body.add_child(wig)
+	wig_home=wig.transform
+	stem.name="Stem"
+	stem.transform=wig_home
+	var dry=StandardMaterial3D.new()
+	dry.vertex_color_use_as_albedo=true
+	dry.roughness=.92
+	stem.material_override=dry
+	stem.hide()
+	body.add_child(stem)
+
+func update_wig(a,game):
+	if not a.wig_lost or game.phase=="intro":
+		if wig.top_level:
+			wig.top_level=false
+			wig.transform=wig_home
+			wig.show()
+			stem.hide()
+		return
+	if not wig.top_level:
+		wig_start=wig.global_transform
+		wig.top_level=true
+		stem.show()
+		wig_time=game.now
+		wig_round=game.round_no
+		# Kick it up and off to the side of the fighter's line of travel.
+		var lateral=a.dir.orthogonal()
+		if lateral.dot(a.pos)>0: lateral=-lateral
+		var edge=B.ROPE-Vector2.ONE*.78
+		var target=(a.pos-a.dir*1.48+lateral*1.55).clamp(-edge,edge)
+		wig_end=B.xyz(target,.253)
+	# Seconds clear the loose prop from the canvas between rounds.
+	if game.round_no!=wig_round:
+		wig.hide()
+		return
+	var t=game.now-wig_time
+	if t>1.3 and wig.global_position.is_equal_approx(wig_end): return
+	var u=B.sat(t/.92)
+	var hop=B.sat((t-.92)/.31)
+	var pos=wig_start.origin.lerp(wig_end,u)
+	pos.y+=5.82*u*(1-u)+.51*hop*(1-hop)
+	var roll=(2*id-1)*1.0
+	var orient=wig_start.basis.orthonormalized()
+	orient=orient.slerp(Basis.from_euler(Vector3(.5,.78*roll,0.0)),B.curve(u))
+	orient=Basis(Vector3.UP,roll*TAU*(1.0-(1-u)*(1-u)))*orient
+	orient=orient*Basis(Vector3.RIGHT,-TAU*B.curve(u)+.14*sin(TAU*hop)*(1-hop))
+	wig.global_transform=Transform3D(orient.scaled(wig_home.basis.get_scale()),pos)
 
 func setup_winter_hat(body):
 	for part in body.find_children("*", "MeshInstance3D", false, false):
@@ -768,6 +985,30 @@ static func slice_mesh(src:Mesh,lo:float,hi:float)->ArrayMesh:
 	return out
 
 # Curve a mesh round a vertical axis radius r behind it: z falls off as x moves out.
+# The gum shield's front pressed into a dish: it reads as a hollow, not a bulge (Artem).
+static func dish_mesh(src:Mesh)->ArrayMesh:
+	var out=ArrayMesh.new()
+	var box=src.get_aabb()
+	var c=box.get_center()
+	var hx=maxf(box.size.x*.5,.0001)
+	var hy=maxf(box.size.y*.5,.0001)
+	var depth=box.size.z*1.3
+	for si in src.get_surface_count():
+		var arr=src.surface_get_arrays(si)
+		var v:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+		var n:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+		for i in v.size():
+			if n.size()>i and n[i].z<=0.0: continue
+			var u=(v[i].x-c.x)/hx
+			var w=(v[i].y-c.y)/hy
+			var q=maxf(0.0,1.0-u*u-w*w)
+			v[i].z-=depth*q
+			if n.size()>i and q>0.0: n[i]=Vector3(-2.0*depth*u/hx,-2.0*depth*w/hy,1.0).normalized()
+		arr[Mesh.ARRAY_VERTEX]=v
+		if n.size(): arr[Mesh.ARRAY_NORMAL]=n
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	return out
+
 static func set_mouth_box(m:MeshInstance3D):
 	var b=m.mesh.get_aabb()
 	m.material_override.set_shader_parameter("box_c",b.get_center())
@@ -959,6 +1200,7 @@ func draw(a,game,jaw):
 	# Over the head: a face-down fall puts the head on the far side (-fd), a back fall on +fd.
 	stars.position=B.xyz(base+fd*fall*(-1.3 if a.face_down else 1.57),(1.18+cos(fall*1.55)*1.78 if fall>.5 else 3.13-drop*1.3)+a.lift)
 	stars.rotation.y=now*4
+	fly_birds(stars.visible,(game.rising and game.phase=="down") or game.phase=="end")
 	if custom:
 		custom.update(a,game.phase=="pause")
 		return
@@ -1103,7 +1345,7 @@ func draw(a,game,jaw):
 	# White inside once the mouth opens (Artem); the shut line stays dark. No bruises on the mouth.
 	if open_smooth>.62: inside_on=true
 	elif open_smooth<.34: inside_on=false
-	inside=move_toward(inside,1.0 if inside_on else 0.0,odt/.15)
+	inside=1.0 if inside_on else 0.0   # no fade: half-way looked see-through
 	f.lipmat.set_shader_parameter("inside",inside)
 	f.lipswell.visible=false   # Artem: on the mouth only the bruise colour, no lump
 	var lip_grow=B.curve(lip_hurt)
@@ -1113,6 +1355,7 @@ func draw(a,game,jaw):
 	f.lipdrip.scale=Vector3(1,.4+.9*B.sat((lip_hurt-.45)/.4),1)
 	fly_tooth(dt)
 	hull=body.transform
+	if k==1: update_wig(a,game)
 	hull_kind=k
 	for j in 2:
 		var s=2*j-1
@@ -1188,7 +1431,7 @@ func draw(a,game,jaw):
 			var target=B.xyz(a.pos-fd*(.49 if j else .44)-fd.orthogonal()*s*.47,.19)
 			foot=foot.lerp(target,swing)
 			foot.x-=.12*recoil
-			foot.y+=lerpf(.19,0.0,limbs_drop)+.188*sin(PI*.5*sole_turn)+kick+pop*(1-sole_turn*.65)
+			foot.y+=lerpf(.19,0.0,limbs_drop)*(1.0-B.curve(a.recovery/.55))+.188*sin(PI*.5*sole_turn)+kick+pop*(1-sole_turn*.65)
 			foot+=B.xyz(fd*(.22*kick+.48*pow(maxf(0,kick-.32),2)),0)
 		elif suspended:
 			var step=B.sat((rise-(.02 if j else .24))/.23)
@@ -1207,25 +1450,40 @@ func draw(a,game,jaw):
 			foot=spun(foot+B.xyz(d.orthogonal()*s*.22*whirl,.06*whirl*j),base,yaw*.5)
 		if kn:
 			# Front foot planted ahead, back knee on the canvas with the toes behind.
-			var kf=B.xyz(base+d*.44-side*s*.19,0) if j else B.xyz(base-d*.52-side*s*.18,.05)
+			var kf=B.xyz(base+d*.46-side*s*.22,0) if j else B.xyz(base-d*.62-side*s*.215,0)
 			foot=foot.lerp(kf,kn)
 		if back:
 			var out_dir=B.xyz(leg_side*s,0)
 			foot+=out_dir*maxf(0,.155-(foot-B.xyz(base,0)).dot(out_dir))
 			foot.x=clampf(foot.x,-4.32,4.32)
 			foot.z=clampf(foot.z,-2.23,2.23)
-		boots[j].position=foot
-		boots[j].rotation=Vector3(-a.feet[j].y*1.3-(0.0 if j else .9*kn),face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
+		boots[j].rotation=Vector3(-a.feet[j].y*1.3,face-.22+.27*s+(.38*a.ext if not j else 0.0)+yaw*.5,-fd.x*fall*1.07)
 		if back:
 			var heading=lerp_angle(face-.22+.27*s,atan2(-fd.x,-fd.y)+.11*s,sole_turn)
-			var pitch=lerpf(-a.feet[j].y*1.3-.9*kn*(1-j),-PI*.5,sole_turn)-kick*.36
+			var pitch=lerpf(-a.feet[j].y*1.3,-PI*.5,sole_turn)-kick*.36
 			boots[j].basis=Basis(Vector3.UP,heading)*Basis(Vector3.RIGHT,pitch)
+		if kn:
+			# +Z is the toe. Raise the heel about the toe box, keeping the
+			# ankle pointed along the shin even when coming up from a fall.
+			var pitch=0.0 if j else 1.49*kn
+			var heading=lerp_angle(boots[j].rotation.y,face+.08*s,kn)
+			var roll=boots[j].rotation.z*(1.0-kn)
+			boots[j].rotation=Vector3(boots[j].rotation.x*(1.0-kn)+pitch,heading,roll)
+			foot.y+=.274*sin(pitch)-.038*sin(2*pitch)
+		boots[j].position=foot
 		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift+pop)
 		if back:
 			hip=hip.lerp(B.xyz(base-fd*.19+leg_side*s*.215,.32),B.curve(u/.73))
 		elif a.face_down:
 			hip=hip.lerp(B.xyz(base+fd*.28-fd.orthogonal()*s*.2,.3),fall)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
+		# Upright, the leg starts just inside the shorts hem: a thigh from up in the body
+		# swung through the sides of the shorts on long strides.
+		var upright=(1.0-fall)*(1.0-kn)*(0.0 if back or suspended else 1.0)
+		if upright>0.0:
+			var hem_y=a.y-.5-drop+a.lift+pop
+			var leg_top=maxf(hem_y+.1,ankle.y+.12)
+			if hip.y>leg_top: hip.y=lerpf(hip.y,leg_top,upright)
 		var knee=hip.lerp(ankle,.53)+B.xyz(d*.115*(1-fall),.028)
 		if back:
 			# Let the knee rotate from forward to up as the heel rolls onto the mat.
@@ -1234,7 +1492,7 @@ func draw(a,game,jaw):
 			knee=hip.lerp(ankle,.53)+bend_axis*fold+Vector3.UP*.028*(1-sole_turn)
 			knee+=B.xyz(fd*.26,.56)*kick
 		if suspended: knee+=B.xyz(-fd*.21,.045)*slump
-		if kn: knee=knee.lerp(B.xyz(base+d*.47-side*s*.19,.52) if j else B.xyz(base-d*.03-side*s*.17,.09),kn)
+		if kn: knee=knee.lerp(B.xyz(base+d*.48-side*s*.22,.50) if j else B.xyz(base-d*.012-side*s*.215,.04),kn)
 		deform(legs[j],hip,hip.lerp(knee,.38),knee,ankle)
 		loose_shoe(a,j)
 		var active=mini(a.attack,1)==j

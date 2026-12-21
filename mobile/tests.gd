@@ -444,6 +444,73 @@ func auto_release_tests():
 	for i in 5: g.tick([frame(),frame()])
 	check(g.pair[0].attack<0,"release after the auto throw does nothing")
 
+func wig_tests():
+	for striker in 2:
+		for mode in ["normal","miss","block","super","drive"]:
+			var g=Bout.new()
+			g.rng.seed=1234
+			g.choose(0,1)
+			g.choose(1,1)
+			g.begin()
+			g.phase="fight"
+			var gap=3.0 if mode=="miss" else 1.66
+			g.pair[0].pos.x=-gap*.5
+			g.pair[1].pos.x=gap*.5
+			var attacker=g.pair[striker]
+			var victim=g.pair[1-striker]
+			for i in 255:
+				var inputs=[frame(),frame()]
+				var right=inputs[striker]
+				if mode!="normal": right.hold_right=i>=52 and i<195
+				if i==195:
+					right.hand=1
+					right.release_right=mode!="normal"
+				if mode=="drive" and i>=190: right.move=attacker.dir
+				inputs[1-striker].block=mode=="block"
+				g.tick(inputs)
+			var hit=mode in ["super","drive"]
+			check(not attacker.wig_lost and victim.wig_lost==hit,["wig",mode,striker])
+			if mode=="normal": check(victim.received==1,"ordinary right hit")
+			if mode=="block": check(victim.hp<100 and not victim.received,"super hit the guard")
+			if hit:
+				g.phase="break"
+				g.begin(true)
+				check(g.pair[1-striker].wig_lost and not g.pair[striker].wig_lost,"bare until the bell")
+				g.phase="end"
+				g.begin()
+				check(not g.pair[1-striker].wig_lost,"wig restored for rematch")
+
+func ring_tests():
+	var doll=preload("res://doll.gd")
+	var boxer=Bout.new().pair[0]
+	var ropes=[]
+	for axis in 2:
+		for side in [-1,1]:
+			ropes.append({at=0.0,sag=0.0,bend=0.0})
+			var c=Vector3.AXIS_X if axis==0 else Vector3.AXIS_Z
+			var fist=Vector3(.6,1.31,-.5)
+			fist[c]=side*boxer.ROPE[axis]
+			boxer.fists[1]=fist
+			boxer.clamp_gloves_to_ropes()
+			check(absf(boxer.fists[1][c])<absf(fist[c]) and boxer.fists[1].y==fist.y,"rope axes")
+			check(boxer.rope_push[ropes.size()-1]>0,"rope yields")
+	for hand in 2:
+		var shape=preload("res://glove_shape.gd").mesh(hand)
+		var verts=shape.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for n in 12:
+			var axes=Basis.from_euler(Vector3(n*.82,n*.53,n*.31)).scaled(Vector3.ONE*1.09)
+			var corner=Vector3(4.65*(-1 if n%2 else 1),.12+n*.14,2.52*(-1 if n%3 else 1))
+			var center=doll.ring_clearance(corner,axes,hand,ropes)
+			var clear=true
+			for v in verts:
+				var q=center+axes*v
+				if q.y<.002 or (absf(q.x)>4.485 and absf(q.z)>2.394): clear=false
+				for line in 4:
+					var dy=q.y-(boxer.ROPE_LOW+boxer.ROPE_STEP*line)
+					if absf(dy)>=boxer.ROPE_RADIUS: continue
+					if absf(q.x)>boxer.ROPE.x-boxer.ROPE_RADIUS or absf(q.z)>boxer.ROPE.y-boxer.ROPE_RADIUS: clear=false
+			check(clear,["glove at ropes, floor and corner pad",hand,n])
+
 func language_tests():
 	var L=preload("res://i18n.gd")
 	var was=L.lang
@@ -458,7 +525,9 @@ func language_tests():
 	check(L.t("РАУНД  2 / 3")=="ROUND  2 / 3","round counter")
 	# Every line the game writes must come out without Cyrillic in English.
 	var left=[]
-	for phrase in L.PHRASES: if L.t(phrase).to_lower()!=L.t(phrase).to_lower().to_ascii_buffer().get_string_from_ascii() and RegEx.create_from_string("[а-яё]").search(L.t(phrase).to_lower()): left.append(phrase)
+	var cyrillic=RegEx.create_from_string("[а-яё]")
+	for phrase in L.PHRASES:
+		if cyrillic.search(L.t(phrase).to_lower()): left.append(phrase)
 	check(left.is_empty(),"all phrases translated "+str(left))
 	L.lang="ru"
 	L.cache.clear()
@@ -467,6 +536,8 @@ func language_tests():
 	L.cache.clear()
 
 func _initialize():
+	wig_tests()
+	ring_tests()
 	auto_release_tests()
 	bot_foul_tests()
 	ending_tests()
