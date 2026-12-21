@@ -114,6 +114,7 @@ func bind_bout():
 	game.changed.connect(phase_changed)
 	game.event.connect(sound.event)
 	game.event.connect(arena.referee_motion.on_event.bind(sound))
+	arena.game=game
 	game.event.connect(arena.fx)
 
 func pace():

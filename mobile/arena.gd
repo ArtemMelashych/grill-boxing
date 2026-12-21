@@ -9,6 +9,7 @@ var key=DirectionalLight3D.new()
 var rim=DirectionalLight3D.new()
 var world_env:Environment
 var dolls=[]
+var game   # set by main: who threw the punch, for the knocked-out tooth
 var crowd=[]
 var crowds_by_mesh=[]
 var outside
@@ -257,6 +258,8 @@ func resize():
 func fx(kind,b,strong):
 	if kind!="hit": return
 	if b.profile.model_index==3: dolls[b.id].spill(strong,-B.xyz(b.dir,0))
+	# A landed super hook (the held right) knocks a tooth out onto the canvas.
+	if game and game.pair[1-b.id].charged_attack: dolls[b.id].knock_tooth(-B.xyz(b.dir,0).normalized())
 	for i in (10 if low else (42 if strong else 16)):
 		cursor=(cursor+1)%drops.size()
 		var q=drops[cursor]

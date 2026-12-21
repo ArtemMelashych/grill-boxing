@@ -102,6 +102,15 @@ const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.9
 # upper lid closure, its tilt, lower lid closure, brow lift, brow angle.
 var expr=[[.2,0.0,0.0,0.0,-.06],[.2,0.0,0.0,0.0,-.06]]
 var expr_time=0.0
+const MOUTH_SHADER=preload("res://mouth.gdshader")
+# Painted mouth, eased like the eyes: open, width, smile, skew, square, clench.
+var mouth_live=[.03,.85,.05,0.0,.2,.5]
+# A super hook knocks out one upper tooth: it flies onto the canvas and leaves a gap.
+var tooth_out=false
+var tooth:MeshInstance3D
+var tooth_vel=Vector3.ZERO
+var tooth_spin=Vector3.ZERO
+var tooth_flying=false
 
 # Average the normals of coincident vertices: the baked face parts were flat-shaded and showed facets up close.
 static func smooth(mi:MeshInstance3D):
@@ -203,8 +212,24 @@ func upgrade(parts,k=0):
 			m.material_override=blood
 		for key in ["brow"+str(j)]:
 			for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
-	for key in ["nose","mouth"]:
-		for m in parts[key].find_children("*","MeshInstance3D",false,false): smooth(m)
+	for m in parts.nose.find_children("*","MeshInstance3D",false,false): smooth(m)
+	# The modelled lips, teeth and tongue give way to one painted mouth.
+	for m in parts.mouth.find_children("*","MeshInstance3D",false,false): m.hide()
+	var paint=MeshInstance3D.new()
+	var quad=QuadMesh.new()
+	quad.size=Vector2(.6,.5)
+	quad.center_offset=Vector3(0,-.04,0)
+	quad.subdivide_width=14
+	quad.subdivide_depth=4
+	paint.mesh=quad
+	var mat=ShaderMaterial.new()
+	mat.shader=MOUTH_SHADER
+	mat.set_shader_parameter("bend_radius",[.45,.47,.5,.6][k])
+	paint.material_override=mat
+	paint.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	paint.position=Vector3(0,0,.006)
+	parts.mouth.add_child(paint)
+	parts["mouthpaint"]=paint
 
 func upgrade_glove(g,hand):
 	var meshes=g.find_children("*","MeshInstance3D",true,false)
@@ -526,6 +551,58 @@ func fly_crumbs(dt):
 		c.node.scale=Vector3.ONE*c.size*clampf(c.life/.35,0,1)
 		if c.life<=0: c.node.visible=false
 
+# A super hook knocks an upper tooth out: it spins out of the mouth and bounces on the canvas.
+func knock_tooth(away:Vector3):
+	if tooth_out or not current or custom: return
+	tooth_out=true
+	if not tooth:
+		tooth=MeshInstance3D.new()
+		var shape=CapsuleMesh.new()
+		shape.radius=.024
+		shape.height=.075
+		shape.radial_segments=8
+		shape.rings=2
+		tooth.mesh=shape
+		var enamel=ShaderMaterial.new()
+		enamel.shader=preload("res://tooth.gdshader")
+		tooth.material_override=enamel
+		tooth.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		scene.add_child(tooth)
+	var mouth=faces[current.model_index].mouth
+	tooth.global_position=mouth.global_position+away*.12
+	tooth.rotation=Vector3.ZERO
+	tooth_vel=away*randf_range(2.2,2.8)+Vector3(0,randf_range(2.6,3.2),0)+away.cross(Vector3.UP)*randf_range(-.6,.6)
+	tooth_spin=Vector3(randf_range(-18,18),randf_range(-10,10),randf_range(-18,18))
+	tooth_flying=true
+	tooth.visible=true
+
+func restore_tooth():
+	tooth_out=false
+	tooth_flying=false
+	if tooth: tooth.visible=false
+
+func fly_tooth(dt):
+	if not tooth_flying: return
+	var p=tooth.global_position
+	var ground=shadow.global_position.y+.024
+	tooth_vel.y-=9.8*dt
+	p+=tooth_vel*dt
+	tooth.rotation+=tooth_spin*dt
+	# Off the ropes back into the ring.
+	if absf(p.x)>3.6: tooth_vel.x*=-.5; p.x=clampf(p.x,-3.6,3.6)
+	if p.z<-1.9 or p.z>1.6: tooth_vel.z*=-.5; p.z=clampf(p.z,-1.9,1.6)
+	if p.y<=ground:
+		p.y=ground
+		if tooth_vel.y<-.6:
+			# Bounce: a little hop each time, spinning less.
+			tooth_vel=Vector3(tooth_vel.x*.55,-tooth_vel.y*.38,tooth_vel.z*.55)
+			tooth_spin*=.5
+		else:
+			# Comes to rest lying on its side.
+			tooth_flying=false
+			tooth.rotation=Vector3(PI*.5,tooth.rotation.y,0)
+	tooth.global_position=p
+
 # Turn a point around the vertical axis through the fighter.
 static func spun(p,base,angle):
 	if not angle: return p
@@ -659,14 +736,10 @@ func draw(a,game,jaw):
 	var blink=B.curve((cos(now*2.33+id*2)-.982)/.018)
 	# Visible bruising takes repeated damage and meaningful loss of health to build up.
 	var injury=B.sat((1.0-a.hp/100.0-.18)/.52)
-	f.mouth.scale=Vector3(1-.39*grunt-.12*fatigue+.08*a.wind,.57+1.66*jaw if jaw>=0 else .88+.19*breath+1.31*grunt+.54*fatigue*breath+.45*fall,1)
-	f.mouth.rotation.z=.085*a.wind+(.23 if a.strike else -.23)*pain
-	# Low blow: a tall, frozen "O" of agony.
-	if a.groin>0: f.mouth.scale=f.mouth.scale.lerp(Vector3(.5,2.4+.15*sin(now*30),1),B.curve(a.groin))
-	var talk=B.sat((f.mouth.scale.y-.88)/1.3)
+	var talk=B.sat(mouth_live[0]*1.4)
 	f.nose.scale=Vector3(1+.16*talk-.08*blink+.2*pain,1-.12*talk+.22*blink,1+.1*talk)
 	f.nose.rotation.z=.18*talk*sin(now*23+id)+.12*pain*sin(since*40)
-	if k==1: f.Beard.position.y=-.032*(f.mouth.scale.y-1)
+	if k==1: pass   # the moustache follows the mouth, below
 	elif k==3: swing_filling(a,body,game)
 	else:
 		f.Ribbon.rotation.x=.14*sin(now*9)+a.gait*.39+.43*a.ext
@@ -685,6 +758,29 @@ func draw(a,game,jaw):
 	var shout=B.sat(1.4*a.wind+a.charge_w)
 	var shock=B.sat(1.3*pain+a.groin)
 	var shut=maxf(maxf(wince*.95,fall*.94*(1-B.sat(a.lost*4))),0.0)
+	# Mouth from the same sheet: gritted teeth, an "O", a lopsided grin, a shout, a sagging gasp.
+	var mwant=[.03,.85,.05,0.0,.2,.5]
+	var grin_side=1.0 if id%2 else -1.0
+	# Fatigue wins over the fighting grimace: an exhausted fighter gasps.
+	for pose in [[angry,[.04,1.0,-.35,0.0,.55,1.0]],[tired,[.42,.8,-.6,0.0,.3,0.0]],
+			[smug,[.06,.92,.55,.7*grin_side,.2,1.0]],[shout,[1.0,1.05,-.25,0.0,.85,0.0]],[shock,[.7,.55,-.15,0.0,0.0,0.0]]]:
+		for n in 6: mwant[n]=lerpf(mwant[n],pose[1][n],pose[0])
+	var mease=1.0-exp(-dt*16.0)
+	for n in 6: mouth_live[n]=lerpf(mouth_live[n],mwant[n],mease)
+	var mo=mouth_live.duplicate()
+	# Voice and grunts open it further; a knockout leaves it hanging; a low blow freezes a tall "O".
+	mo[0]=clampf(mo[0]+(1.1*jaw if jaw>=0 else 0.0)+.45*grunt+.12*fatigue*breath,0.0,1.2)
+	mo[5]*=1.0-B.sat(2.0*grunt)
+	for pose in [[fall,[.45,.8,-.5,0.0,.2,0.0]],[B.curve(a.groin),[1.0+.05*sin(now*30),.45,-.2,0.0,0.0,0.0]]]:
+		if pose[0]>0:
+			for n in 6: mo[n]=lerpf(mo[n],pose[1][n],pose[0])
+	# The lower lip splits after a run of shots to the face.
+	var split=B.sat((a.received-6)/7.0)*injury
+	if a.received==0 and tooth_out: restore_tooth()
+	f.mouthpaint.set_instance_shader_parameter("shape",Vector4(mo[0],mo[1],mo[2],mo[3]))
+	f.mouthpaint.set_instance_shader_parameter("look",Vector4(mo[4],mo[5],split*(1.0 if id%2==0 else -1.0),(1.0 if id%2==0 else -1.0) if tooth_out else 0.0))
+	if k==1: f.Beard.position.y=-.045*mo[0]
+	fly_tooth(dt)
 	hull=body.transform
 	hull_kind=k
 	for j in 2:
