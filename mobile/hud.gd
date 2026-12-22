@@ -95,7 +95,9 @@ var card_anim=0.0
 var card_clock=0
 
 var shop_angle=0.
+var shop_pitch=0.      # showroom camera raised over the fighter, radians (drag up and down)
 var shop_idle=0.
+var drag_y=-1.0
 var inspection=0.
 
 func orbit_shop(dt):
@@ -104,10 +106,14 @@ func orbit_shop(dt):
 	shop_idle+=minf(dt,.05)
 	var speed=smoothstep(2.,2.85,shop_idle)
 	shop_angle=wrapf(shop_angle+speed*TAU*minf(dt,.05)/15.,-PI,PI)
+	# Left alone, the camera slides back down to eye level as the turntable starts again.
+	shop_pitch=lerpf(shop_pitch,0.,1.-exp(-minf(dt,.05)*1.6*speed))
 
 var shop_left=0.0
 var frames_rect=Rect2()
+var hats_rect=Rect2()
 var sliding_frames=false
+var sliding_hats=false
 
 func turn_shop(delta):
 	shop_idle=0.
@@ -116,9 +122,12 @@ func turn_shop(delta):
 	queue_redraw()
 
 func drag_start(p):
-	if app.flow_screen=="shop":
-		sliding_frames=frames_rect.has_point(p)
-		if p.x>shop_left and not sliding_frames: return
+	if app.flow_screen in app.SHOWROOM:
+		if app.flow_screen=="photo" and app.photo_state!="aim": return
+		sliding_frames=app.flow_screen=="shop" and frames_rect.has_point(p)
+		sliding_hats=app.flow_screen=="shop" and hats_rect.has_point(p)
+		if p.x>shop_left and not sliding_frames and not sliding_hats: return
+		drag_y=p.y
 		shop_idle=0.
 	if game.phase=="intro" and game.select<2:
 		drag_from=p.x
@@ -126,12 +135,15 @@ func drag_start(p):
 
 func drag_move(p):
 	if drag_from>=0:
-		if app.flow_screen=="shop":
-			if sliding_frames:
+		if app.flow_screen in app.SHOWROOM:
+			if sliding_frames or sliding_hats:
 				drag=p.x-drag_from
 				return
 			turn_shop((p.x-drag_from)*TAU/maxf(1,shop_left-area.position.x))
 			drag_from=p.x
+			# Up and down: drag down to look over the top of the head (crown of a hat, top of a cap).
+			shop_pitch=clampf(shop_pitch+(p.y-drag_y)*2.4/maxf(1.,area.size.y),-.1,1.25)
+			drag_y=p.y
 			return
 		drag=p.x-drag_from
 		queue_redraw()
@@ -141,7 +153,10 @@ func drag_end():
 	drag_from=-1.0
 	if sliding_frames and app.flow_screen=="shop" and absf(drag)>32:
 		app.action("frame_next" if drag<0 else "frame_prev")
+	if sliding_hats and app.flow_screen=="shop" and absf(drag)>32:
+		app.action("hat_next" if drag<0 else "hat_prev")
 	sliding_frames=false
+	sliding_hats=false
 	if app.flow_screen!="shop" and absf(drag)>60: swipe(-1 if drag>0 else 1)
 	drag=0.0
 	queue_redraw()
@@ -546,6 +561,12 @@ func draw_frame():
 	if app.flow_screen=="shop" and game.phase=="intro":
 		draw_shop()
 		return
+	if app.flow_screen=="card" and game.phase=="intro":
+		draw_card()
+		return
+	if app.flow_screen=="photo" and game.phase=="intro":
+		draw_photo()
+		return
 	if app.flow_screen=="fighters" and app.network.active and game.phase=="intro" and game.select>=2:
 		draw_online_ready()
 		return
@@ -808,9 +829,10 @@ func draw_career():
 	slide(.45)
 	var by=top+h-foot*.5+2*sc
 	btn("menu","НАЗАД",left+pad+80*sc,by,160*sc,46*sc,Color("242d48"),MILK,roundi(18*sc))
+	btn("card","КАРТОЧКА",left+w-pad-480*sc,by,170*sc,46*sc,Color("1f8a70"),MILK,roundi(18*sc))
 	btn("shop","МАГАЗИН",left+w-pad-300*sc,by,170*sc,46*sc,Color("7a3fb0"),MILK,roundi(18*sc))
 	btn("train","ПРОКАЧКА",left+w-pad-100*sc,by,200*sc,46*sc,BLUE,MILK,roundi(18*sc))
-	if cr.champion(): txt("ТЫ ЧЕМПИОН ГРИЛЬ-БОКСА!",x,by,roundi(20*sc),GOLD,true,roundi(3*sc))
+	if cr.champion(): txt("ТЫ ЧЕМПИОН ГРИЛЬ-БОКСА!",x,fy+29*sc,roundi(14*sc),GOLD,true,roundi(3*sc))
 	end_pop()
 
 # A rounded label in a header corner: left-aligned from x, or right-aligned to x.
@@ -888,7 +910,7 @@ func draw_shop():
 	var bw=170.0*sc
 	end_pop()
 	for j in n:
-		var item=G.product(j,app.frame_index)
+		var item=G.product(j,app.frame_index,app.hat_index)
 		var owned=cr.purchase_key(item) in cr.owned
 		slide(.1+j*.07)
 		var r=Rect2(left+pad,gy+j*(rh+gap),w-pad*2,rh)
@@ -908,6 +930,13 @@ func draw_shop():
 			txt(G.STYLES[app.frame_index],mid,cy+10*sc,roundi(18*sc),GOLD if on else MILK)
 			for side in [-1,1]:
 				btn("frame_prev" if side<0 else "frame_next","‹" if side<0 else "›",mid+side*(available*.5-21*sc),cy,42*sc,rh-ip,Color("303d60"),MILK,roundi(27*sc))
+		elif item.id in ["hat","cap"]:
+			hats_rect=Rect2(ix,r.position.y,available,rh)
+			var mid=ix+available*.5
+			txt("НА ГОЛОВУ  ·  %d / %d"%[app.hat_index+1,G.HATS.size()],mid,cy-14*sc,roundi(14*sc),LIGHT)
+			txt(item.name,mid,cy+10*sc,roundi(18*sc),GOLD if on else MILK)
+			for side in [-1,1]:
+				btn("hat_prev" if side<0 else "hat_next","‹" if side<0 else "›",mid+side*(available*.5-21*sc),cy,42*sc,rh-ip,Color("303d60"),MILK,roundi(27*sc))
 		else:
 			ltxt(item.name,ix,cy-14*sc,roundi(19*sc),GOLD if on else MILK)
 			wrap_left(item.line,ix,cy+12*sc,available,roundi(12*sc),LIGHT)
@@ -922,6 +951,226 @@ func draw_shop():
 	txt("Примеряй бесплатно. Купленное носишь в карьере, быстрых и онлайн-боях.",x,note_y,roundi(13*sc),LIGHT,false)
 	btn("career","НАЗАД",x,top+h-pad-back_h*.5,200*sc,back_h,Color("242d48"),MILK,roundi(18*sc))
 	end_pop()
+
+# The fighter card: your fighter turning on the left, his card on the right, a camera to photograph him.
+func draw_card():
+	var C=app.Career
+	var G=app.Gear
+	var cr=app.career
+	var m=cr.fighter
+	var who=game.roster[m]
+	var sc=clampf(minf(area.size.x/900.0,area.size.y/600.0),.6,1.15)
+	var w=minf(560.0*sc,area.size.x*.56)
+	var h=minf(580.0*sc,area.size.y-16.0)
+	var x=area.end.x-w*.5-16.0*sc
+	var top=area.get_center().y-h*.5
+	var left=x-w*.5
+	shop_left=left
+	txt("‹   ПОВЕРНУТЬ 360°   ›",(area.position.x+left)*.5,area.end.y-22*sc,roundi(16*sc),MILK,true,roundi(4*sc))
+	var pad=24.0*sc
+	pop_window(Vector2(x,top+h*.5))
+	panel(Rect2(left,top,w,h),Color("0d1228f2"),24,Color("f5cb7266"),2)
+	var head_y=top+pad+10*sc
+	txt("КАРТОЧКА БОЙЦА",x,head_y,roundi(30*sc),GOLD,true,roundi(4*sc))
+	var fy=head_y+56*sc
+	txt(who.title.to_upper(),x,fy,roundi(26*sc),MILK)
+	txt(ROLES[clampi(who.model_index,0,ROLES.size()-1)],x,fy+25*sc,roundi(14*sc),GOLD,false)
+	btn("career_fighter_prev","‹",left+pad+24*sc,fy+10*sc,48*sc,44*sc,Color("242d48"),GOLD,roundi(30*sc))
+	btn("career_fighter_next","›",left+w-pad-24*sc,fy+10*sc,48*sc,44*sc,Color("242d48"),GOLD,roundi(30*sc))
+	end_pop()
+	# His numbers, with the training on top: a bar each.
+	slide(.1)
+	var p=cr.trained(who,m,true)
+	var vals=[p.speed,p.power,p.stamina,p.reach]
+	var sy=fy+58*sc
+	var row=30.0*sc
+	for j in 4:
+		var ry=sy+j*row
+		ltxt(C.STAT_NAMES[j],left+pad,ry,roundi(14*sc),LIGHT,false)
+		var bar=Rect2(left+pad+150*sc,ry-6*sc,w-pad*2-210*sc,12*sc)
+		panel(bar,Color("2f3858"),3)
+		var f=clampf(vals[j]/1.25,0.,1.)
+		if f>0: panel(Rect2(bar.position,Vector2(bar.size.x*f,bar.size.y)),GOLD,3)
+		rtxt("%d"%roundi(vals[j]*100),left+w-pad,ry,roundi(18*sc),MILK)
+	# What he has on.
+	slide(.18)
+	var wy=sy+4*row+16*sc
+	# Only what you bought and put on (try-ons stay in the shop).
+	var worn=[]
+	for id in cr.worn:
+		if who.model_index in G.NOT_ON.get(id,[]): continue
+		match id:
+			"glasses": worn.append("Очки «%s»"%G.STYLES[cr.glasses_style].capitalize())
+			"stubble": worn.append("Щетина")
+			"hat": worn.append("Шапка-петушок")
+			"cap": worn.append("Кепка-сеточка")
+			"wraps": worn.append("Бинты")
+	ltxt("НА НЁМ",left+pad,wy,roundi(13*sc),LIGHT,false)
+	wrap_left(", ".join(worn) if worn else "Ничего из магазина",left+pad+80*sc,wy,w-pad*2-80*sc,roundi(14*sc),MILK)
+	# The camera.
+	slide(.26)
+	var back_h=46.0*sc
+	var cy=top+h-pad-back_h-14*sc-34*sc
+	var cam=Rect2(left+pad,cy-32*sc,w-pad*2,64*sc)
+	var glow=.5+.5*pulse(2.4)
+	panel(cam.grow(2+2*glow),Color(GOLD,.08+.06*glow),18)
+	panel(cam,GOLD,16,Color("fff2c0"),2)
+	var label="СФОТОГРАФИРОВАТЬ"
+	var lw=bold.get_string_size(I18n.t(label),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(21*sc)).x
+	camera_icon(Vector2(cam.get_center().x-lw*.5-26*sc,cam.get_center().y),17*sc,INK)
+	txt(label,cam.get_center().x+18*sc,cam.get_center().y,roundi(21*sc),INK)
+	buttons.append([cam,"photo"])
+	slide(.34)
+	btn("career","НАЗАД",x,top+h-pad-back_h*.5,200*sc,back_h,Color("242d48"),MILK,roundi(18*sc))
+	end_pop()
+
+# A camera: body, the bump on top, the lens in a ring, a small flash window.
+func camera_icon(c:Vector2,s:float,col:Color):
+	panel(Rect2(c+Vector2(-s,-s*.62),Vector2(s*2,s*1.42)),col,maxi(2,roundi(s*.28)))
+	panel(Rect2(c+Vector2(-s*.42,-s*.9),Vector2(s*.84,s*.4)),col,maxi(1,roundi(s*.12)))
+	draw_circle(c+Vector2(0,s*.1),s*.52,a(GOLD))
+	draw_circle(c+Vector2(0,s*.1),s*.36,a(col))
+	draw_circle(c+Vector2(-s*.12,-s*.02),s*.1,a(Color(GOLD,.8)))
+	draw_rect(Rect2(c+Vector2(s*.5,-s*.42),Vector2(s*.28,s*.16)),a(GOLD))
+
+var shot_clock=0        # when the shutter went (ms)
+var review_seen=false
+var review_clock=0
+func draw_photo():
+	var Photo=preload("res://photo.gd")
+	var full=Rect2(Vector2.ZERO,size)
+	var fr=Photo.frame(size)
+	shop_left=size.x
+	var sc=clampf(size.y/700.0,.6,1.4)
+	var now=Time.get_ticks_msec()
+	var shot=(now-shot_clock)/1000.0
+	if app.photo_state=="review":
+		if not review_seen:
+			review_seen=true
+			review_clock=now
+		draw_review(fr,sc,(now-review_clock)/1000.0)
+		return
+	review_seen=false
+	# Outside the picture: dimmed, like the sides of a phone's camera in portrait.
+	var dim=Color(0,0,0,.62)
+	draw_rect(Rect2(0,0,fr.position.x,size.y),dim)
+	draw_rect(Rect2(fr.end.x,0,size.x-fr.end.x,size.y),dim)
+	# Thirds and corner marks.
+	for k in [1,2]:
+		draw_line(Vector2(fr.position.x+fr.size.x*k/3.,0),Vector2(fr.position.x+fr.size.x*k/3.,size.y),Color(1,1,1,.13),1.)
+		draw_line(Vector2(fr.position.x,size.y*k/3.),Vector2(fr.end.x,size.y*k/3.),Color(1,1,1,.13),1.)
+	var cl=26*sc
+	for corner in [fr.position,Vector2(fr.end.x,0),Vector2(fr.position.x,size.y),fr.end]:
+		var sx=1. if corner.x<fr.get_center().x else -1.
+		var sy=1. if corner.y<fr.get_center().y else -1.
+		var o=corner+Vector2(sx,sy)*10*sc
+		draw_line(o,o+Vector2(sx*cl,0),Color(1,1,1,.85),3.)
+		draw_line(o,o+Vector2(0,sy*cl),Color(1,1,1,.85),3.)
+	# Pose: ‹ name › across the top of the frame.
+	var py=34*sc
+	var pw=minf(fr.size.x-40*sc,330*sc)
+	panel(Rect2(fr.get_center().x-pw*.5,py-21*sc,pw,42*sc),Color(0,0,0,.45),21)
+	txt("ПОЗА",fr.get_center().x,py-8*sc,roundi(11*sc),LIGHT,false)
+	txt(app.Boxer.POSES[app.pose_index],fr.get_center().x,py+8*sc,roundi(18*sc),GOLD)
+	btn("pose_prev","‹",fr.get_center().x-pw*.5+24*sc,py,44*sc,38*sc,Color(0,0,0,0),MILK,roundi(28*sc))
+	btn("pose_next","›",fr.get_center().x+pw*.5-24*sc,py,44*sc,38*sc,Color(0,0,0,0),MILK,roundi(28*sc))
+	var hint=1.0-clampf((since()-3.0)/.6,0.,1.)
+	if hint>0: txt("Крути бойца пальцем",fr.get_center().x,py+44*sc,roundi(14*sc),Color(MILK,hint),true,roundi(3*sc))
+	# The shutter: a white disc in a ring; it squeezes in as it fires.
+	var sc_c=Vector2(fr.get_center().x,size.y-62*sc)
+	var squeeze=1.0-.16*sin(clampf(shot/.22,0.,1.)*PI) if shot_clock>0 else 1.0
+	draw_arc(sc_c,40*sc,0,TAU,64,Color(1,1,1,.95),4*sc,true)
+	draw_circle(sc_c,32*sc*squeeze,Color(1,1,1,.95) if not app.photo.busy else Color(.85,.85,.85,.95))
+	buttons.append([Rect2(sc_c-Vector2(44,44)*sc,Vector2(88,88)*sc),"shutter"])
+	# Back on the left; the last shot as a little thumbnail on the right (opens it again).
+	btn("photo_close","‹  НАЗАД",fr.position.x*.5,size.y-62*sc,minf(fr.position.x-30*sc,170*sc),46*sc,Color("242d48"),MILK,roundi(17*sc))
+	if app.photo.texture and app.photo_state=="aim":
+		var th=Rect2(fr.end.x+(size.x-fr.end.x)*.5-34*sc,size.y-62*sc-42*sc,68*sc,84*sc)
+		draw_rect(th.grow(3),Color(1,1,1,.9))
+		draw_texture_rect(app.photo.texture,th,false)
+		buttons.append([th,"photo_review"])
+	# The flash: white, gone in a fifth of a second, after a blink of dark as the shutter closes.
+	if shot_clock>0 and shot<.4:
+		if shot<.06: draw_rect(full,Color(0,0,0,.55))
+		else: draw_rect(full,Color(1,1,1,.9*(1.0-clampf((shot-.06)/.3,0.,1.))))
+
+func draw_review(fr:Rect2,sc:float,t:float):
+	draw_rect(Rect2(Vector2.ZERO,size),Color("070a1ad8"))
+	var tex=app.photo.texture
+	if not tex: return
+	# The shot flies from the frame on screen down into place, settling from a slight tilt.
+	var ph=size.y*.84
+	var target=Rect2(size.x*.36-ph*.4,size.y*.08,ph*.8,ph)
+	var e=clampf(t/.45,0.,1.)
+	e=1.0-pow(1.0-e,3)
+	var r=Rect2(fr.position.lerp(target.position,e),fr.size.lerp(target.size,e))
+	var turn=deg_to_rad(-4.0)*sin(e*PI)
+	draw_set_transform(r.get_center(),turn,Vector2.ONE)
+	var local=Rect2(-r.size*.5,r.size)
+	draw_rect(local.grow(8*sc*e),Color(1,1,1))
+	draw_texture_rect(tex,local,false)
+	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+	if t<.12: draw_rect(Rect2(Vector2.ZERO,size),Color(1,1,1,.6*(1.-t/.12)))
+	# Where it goes.
+	var bx=size.x*.79
+	var bw=minf(320*sc,size.x*.34)
+	var bh=54*sc
+	var gap=14*sc
+	var y0=size.y*.5-(bh*4+gap*3)*.5-20*sc
+	var come=func(i): return clampf((t-.25-i*.06)/.25,0.,1.)
+	var k=come.call(0)
+	draw_set_transform(Vector2((1-k)*60,0),0,Vector2.ONE)
+	fade=k
+	share_btn("photo_tiktok","TIKTOK",bx,y0+bh*.5,bw,bh,Color("111111"),sc,0)
+	k=come.call(1)
+	draw_set_transform(Vector2((1-k)*60,0),0,Vector2.ONE)
+	fade=k
+	share_btn("photo_instagram","INSTAGRAM",bx,y0+bh*1.5+gap,bw,bh,Color("c1357f"),sc,1)
+	k=come.call(2)
+	draw_set_transform(Vector2((1-k)*60,0),0,Vector2.ONE)
+	fade=k
+	share_btn("photo_save","СОХРАНИТЬ В ГАЛЕРЕЮ",bx,y0+bh*2.5+gap*2,bw,bh,BLUE,sc,2)
+	k=come.call(3)
+	draw_set_transform(Vector2((1-k)*60,0),0,Vector2.ONE)
+	fade=k
+	btn("photo_again","ЕЩЁ СНИМОК",bx,y0+bh*3.5+gap*3,bw,bh,Color("242d48"),MILK,roundi(18*sc))
+	end_pop()
+	if app.photo_note!="": txt(app.photo_note,bx,y0+bh*4+gap*3+30*sc,roundi(14*sc),GOLD,true,roundi(3*sc))
+
+# A share button: the app's colours and a small mark of our own (not their logos).
+func share_btn(action,s,x,y,w,h,fill,sc,kind):
+	var rect=Rect2(x-w/2,y-h/2,w,h)
+	panel(rect,fill,14,Color("ffffff55"),1)
+	if kind==1:
+		# A sunset sweep across the Instagram button.
+		for i in 6:
+			var band=Rect2(rect.position.x+rect.size.x*i/6.,rect.position.y,rect.size.x/6.,rect.size.y).grow_individual(0,-2,0,-2)
+			if i==0: band.position.x+=6; band.size.x-=6
+			if i==5: band.size.x-=6
+			draw_rect(band,a(Color("8a3ab9").lerp(Color("f58529"),i/5.)*Color(1,1,1,.55)))
+	# The label centred in the room right of the icon, shrunk to fit it.
+	var room=rect.size.x-56*sc-14*sc
+	var tx=rect.position.x+56*sc+room*.5
+	var sz=roundi(minf(19*sc,19*sc*room/maxf(1.,bold.get_string_size(I18n.t(s),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(19*sc)).x)))
+	if kind==0:
+		txt(s,tx-1.5*sc,y-1.5*sc,sz,Color("25f4ee"))
+		txt(s,tx+1.5*sc,y+1.5*sc,sz,Color("fe2c55"))
+	var ic=Vector2(rect.position.x+28*sc,y)
+	if kind==2:
+		draw_line(ic+Vector2(0,-11)*sc,ic+Vector2(0,7)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(-7,0)*sc,ic+Vector2(0,7)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(7,0)*sc,ic+Vector2(0,7)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(-10,12)*sc,ic+Vector2(10,12)*sc,a(MILK),3*sc)
+	else:
+		# "Send": an arrow out of a box.
+		draw_line(ic+Vector2(-9,0)*sc,ic+Vector2(-9,10)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(-9,10)*sc,ic+Vector2(9,10)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(9,10)*sc,ic+Vector2(9,0)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(0,4)*sc,ic+Vector2(0,-12)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(-6,-6)*sc,ic+Vector2(0,-12)*sc,a(MILK),3*sc)
+		draw_line(ic+Vector2(6,-6)*sc,ic+Vector2(0,-12)*sc,a(MILK),3*sc)
+	txt(s,tx,y,sz,MILK)
+	buttons.append([rect,action])
 
 func draw_train():
 	var C=app.Career

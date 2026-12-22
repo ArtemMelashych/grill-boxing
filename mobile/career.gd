@@ -116,6 +116,10 @@ func shop(item:Dictionary) -> bool:
 		worn.erase(item.id)
 		return true
 	if item.id=="glasses": glasses_style=item.get("style",0)
+	# One thing on the head: the hat and the cap swap each other off.
+	if item.id in ["hat","cap"]:
+		worn.erase("hat")
+		worn.erase("cap")
 	if item.id not in worn: worn.append(item.id)
 	return true
 

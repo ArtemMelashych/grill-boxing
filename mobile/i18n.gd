@@ -28,6 +28,8 @@ const EXACT := {
 	"Лёгкий": "Easy", "Средний": "Medium", "Тяжёлый": "Hard",
 	"Прямой": "Jab", "Хук": "Hook", "Защита": "Guard", "Апперкот": "Uppercut",
 	"II": "II", "VS": "VS",
+	# Photo poses and the card button: whole labels only (ХУК is inside other words).
+	"ПОЗА": "POSE", "СТОЙКА": "STANCE", "ДЖЕБ": "JAB", "ХУК": "HOOK", "АПЕРКОТ": "UPPERCUT", "ПОБЕДА": "VICTORY", "ПОКЛОН": "BOW", "НЕ-НЕ": "NO-NO", "КАРТОЧКА": "CARD",
 }
 
 # Phrases, replaced inside longer text (names in a status line, numbers in a timer).
@@ -130,6 +132,18 @@ const PHRASES := {
 	"УВЕДОМЛЕНИЯ · ОТКРЫТЬ НАСТРОЙКИ": "NOTIFICATIONS · OPEN SETTINGS", "ОБНОВЛЕНИЯ": "UPDATES",
 	"ГОТОВИМ РИНГ": "PREPARING THE RING", "ЗАГРУЗКА": "LOADING", "ОШИБКА ЗАГРУЗКИ": "LOADING FAILED",
 	"Разные версии игры. Обновите игру на обоих устройствах.": "Different game versions. Update the game on both devices.",
+	"КАРТОЧКА БОЙЦА": "FIGHTER CARD", "СФОТОГРАФИРОВАТЬ": "TAKE A PHOTO",
+	"НА НЁМ": "WEARING", "Ничего из магазина": "Nothing from the shop",
+	"Очки «": "Glasses «", "Щетина": "Stubble", "Шапка-петушок": "Bobble hat", "Кепка-сеточка": "Trucker cap", "Бинты": "Hand wraps",
+	"НА ГОЛОВУ": "HEADWEAR", "КЕПКА-СЕТОЧКА": "TRUCKER CAP", "Тракер из 90-х: орёл, USA, сетка на затылке.": "A 90s trucker: eagle, USA, mesh at the back.",
+
+	"Крути бойца пальцем": "Drag to turn him", "СОХРАНИТЬ В ГАЛЕРЕЮ": "SAVE TO GALLERY", "ЕЩЁ СНИМОК": "ANOTHER SHOT",
+	"ГРИЛЬ-БОКС": "GRILL BOXING", "Снимок скачан: выложи его в ": "Photo downloaded: post it to ", "Снимок скачан": "Photo downloaded",
+	"Выбери ": "Pick ", " в списке": " in the list", " не найден: выбери, куда отправить": " not found: pick where to send it",
+	"Сохранено в галерею": "Saved to the gallery", "Разреши доступ к фото и нажми ещё раз": "Allow photo access and tap again",
+	"Не получилось сохранить": "Could not save", "Не получилось поделиться": "Could not share",
+	"Обнови игру, чтобы сохранять снимки": "Update the game to save photos", "Обнови игру, чтобы делиться снимками": "Update the game to share photos",
+	"Сохранено в «Изображения/Grill Boxing»": "Saved to «Pictures/Grill Boxing»", ": выложи его в ": ": post it to ", " с телефона": " from your phone",
 }
 
 static var ordered := []

@@ -6,6 +6,8 @@ var ringside=preload("res://apron.gd").new()
 var shop_preview=false
 var shop_center=.22
 var shop_angle=0.
+var shop_pitch=0.    # extra camera height over the showroom fighter, radians
+var shop_far=0.      # 0..1 the camera steps back (the photo frame: room for the name under his feet)
 var referee
 var referee_motion
 var camera=Camera3D.new()
@@ -824,13 +826,18 @@ func update(game,dt,sound):
 	# Cut away foreground ropes and posts in the showroom only. The closest
 	# rope is 2.57 m from the centre, beyond even an extended glove.
 	# Keep more depth precision for close layers of fabric and details on faces.
-	camera.near=4.48 if shop_preview else .45
+	# In the photo frame the canvas reaches the bottom edge closer in: cut nearer (still past the front ropes).
+	camera.near=4.48-.52*shop_far if shop_preview else .45
+	# The photo frame takes in a little more (wider, not further: the near cut would show under the ring).
+	camera.fov=33.0+7.0*shop_far
 	if shop_preview:
 		var yaw=.53-shop_angle
-		var orbit=Vector3(sin(yaw),.065,cos(yaw)).normalized()
-		var right=Vector3(orbit.z,0,-orbit.x).normalized()
+		var lift=.065+shop_pitch
+		var orbit=Vector3(sin(yaw)*cos(lift),sin(lift),cos(yaw)*cos(lift))
+		var right=Vector3(cos(yaw),0,-sin(yaw))
 		var dist=6.18
-		var aim=Vector3(0,1.44,0)+right*dist*tan(deg_to_rad(camera.fov)*.5)*aspect*(1.-2.*shop_center)
+		# Looking down, aim nearer the head so the top of it stays in the middle of the frame.
+		var aim=Vector3(0,1.44-.22*shop_far+.45*sin(maxf(shop_pitch,0.)),0)+right*dist*tan(deg_to_rad(camera.fov)*.5)*aspect*(1.-2.*shop_center)
 		camera.position=aim+orbit*dist
 		camera.look_at(aim)
 	outside.visible=down.over

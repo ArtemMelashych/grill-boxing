@@ -1688,14 +1688,27 @@ func draw(a,game,jaw):
 		glasses_state=0
 		kit.glasses.free()
 		kit.merge(Gear.eyewear(body,f,k,glasses_style),true)
-	for id in ["glasses","stubble","hat"]: gear_nodes[k][id].visible=id in gear and not k in Gear.NOT_ON.get(id,[])
+	# One thing on the head: the hat or the cap, whichever came last (trying one on over the other).
+	var head=""
+	for id in gear: if id in ["hat","cap"]: head=id
+	for id in ["glasses","stubble","hat","cap"]: gear_nodes[k][id].visible=(id==head if id in ["hat","cap"] else id in gear) and not k in Gear.NOT_ON.get(id,[])
 	if "glasses" in gear: update_glasses(game,k)
 	var hatted=gear_nodes[k].hat.visible
 	if hatted: update_hat(game,k)
 	else: hat_last=Vector3.INF
-	for m in gear_nodes[k].band: m.visible=not hatted
-	# The hat goes on instead of the pickle's wig (a wig knocked off in flight stays as it is).
-	if k==1 and "hat" in gear and not wig.top_level: wig.visible=false
+	var covered=hatted or gear_nodes[k].cap.visible
+	for m in gear_nodes[k].band: m.visible=not covered
+	# Under the cap: hide what would poke out, and give back only what we hid.
+	var capped=gear_nodes[k].cap.visible
+	for m in gear_nodes[k].under:
+		if capped and m.visible:
+			m.visible=false
+			m.set_meta("capped",true)
+		elif not capped and m.has_meta("capped"):
+			m.visible=true
+			m.remove_meta("capped")
+	# Headwear goes on instead of the pickle's wig (a wig knocked off in flight stays as it is).
+	if k==1 and head!="" and not wig.top_level: wig.visible=false
 	hull_kind=k
 	for j in 2:
 		var s=2*j-1
@@ -1916,6 +1929,7 @@ func draw(a,game,jaw):
 		var axis=shoulder.direction_to(glove)
 		var wrist=glove-axis*.216
 		var pole=B.xyz(side*s*.76-d*.48,-1).rotated(Vector3.UP,yaw)
+
 		if up: pole=pole.lerp(B.xyz(side,.22),up)
 		if j==1 and hook and a.charged_attack:
 			pole=pole.lerp(B.xyz(side+d*.28,.14),a.hip_drive)

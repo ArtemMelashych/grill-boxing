@@ -10,6 +10,7 @@ var picks=[0,0]
 var pair=[]
 var phase="intro"
 var preview_shop=false
+var photo_pose=-1      # the showroom fighter's photo pose (Boxer.POSES), -1 none
 var inspection=0.0
 var prior=""
 var now=0.0
@@ -1354,6 +1355,7 @@ func tick(inputs):
 				if preview:
 					a.pos=Vector2.ZERO
 					a.tilt+=inspection
+					a.hold_pose(photo_pose,DT)
 				a.pose(now,pair[1-a.id].profile.head_height)
 		"count":
 			var prev=ceili(wait)

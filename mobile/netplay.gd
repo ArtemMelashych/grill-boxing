@@ -183,7 +183,7 @@ func _on_message(message: Dictionary):
 			remote_gear = []
 			if worn is Array:
 				for id in worn:
-					if id is String and id in ["glasses","stubble","hat","wraps"]: remote_gear.append(id)
+					if id is String and id in ["glasses","stubble","hat","cap","wraps"]: remote_gear.append(id)
 			selection_received.emit(int(message.get("slot", 0)), int(message.get("fighter", 0)), bool(message.get("ready", false)))
 		"peer_disconnected":
 			peer_ready = false

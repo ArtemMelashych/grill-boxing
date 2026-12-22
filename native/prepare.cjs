@@ -28,7 +28,26 @@ if (platform === "android") {
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/game_update_paths" />
         </provider>`, "GameUpdates$Provider");
   fs.mkdirSync(file(main+"res/xml"),{recursive:true});
-  fs.writeFileSync(file(main+"res/xml/game_update_paths.xml"),'<paths><cache-path name="updates" path="game-updates/" /></paths>');
+  fs.writeFileSync(file(main+"res/xml/game_update_paths.xml"),'<paths><cache-path name="updates" path="game-updates/" /><cache-path name="photos" path="photos/" /></paths>');
+  // Fighter card photos: gallery and share to TikTok / Instagram (the apps must be visible to us).
+  fs.copyFileSync(path.join(__dirname,"PhotoShare.java"),file(java+"PhotoShare.java"));
+  inject(java+"GodotApp.java","public class GodotApp extends GodotActivity {",`
+    public String savePhoto(String path) { return PhotoShare.save(this, path); }
+    public String sharePhoto(String path, String packages) { return PhotoShare.share(this, path, packages); }
+`,"public String savePhoto(");
+  {
+    const p=file(main+"AndroidManifest.xml");
+    const src=fs.readFileSync(p,"utf8");
+    if (!src.includes("com.instagram.android")) {
+      if (!src.includes("<application")) throw Error("Unexpected Godot template in AndroidManifest.xml");
+      fs.writeFileSync(p,src.replace("<application",`<queries>
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.instagram.android" />
+    </queries>
+    <application`));
+    }
+  }
   fs.copyFileSync(path.join(__dirname, "BeltReminder.java"), file(java + "BeltReminder.java"));
   inject(java + "GodotApp.java", "public class GodotApp extends GodotActivity {", `
     public String beltStatus() { return BeltReminder.status(this); }
@@ -50,6 +69,8 @@ if (platform === "android") {
   const rules=file("proguard-rules.pro");
   if (!fs.existsSync(rules) || !fs.readFileSync(rules,"utf8").includes("beltStatus"))
     fs.appendFileSync(rules,"\n-keep class com.godot.game.GodotApp { public java.lang.String beltStatus(); public void toggleBelt(); }\n");
+  if (!fs.readFileSync(rules,"utf8").includes("savePhoto"))
+    fs.appendFileSync(rules,"\n-keep class com.godot.game.GodotApp { public java.lang.String savePhoto(java.lang.String); public java.lang.String sharePhoto(java.lang.String,java.lang.String); }\n");
   if (!fs.readFileSync(rules,"utf8").includes("updatesMenu"))
     fs.appendFileSync(rules,"\n-keep class com.godot.game.GodotApp { public void updatesMenu(boolean,int); public void checkGameUpdates(); public boolean onlineAllowed(); }\n");
   inject("gradle.properties","org.gradle.jvmargs=-Xmx4536m"," -Dfile.encoding=UTF-8","-Dfile.encoding=UTF-8");

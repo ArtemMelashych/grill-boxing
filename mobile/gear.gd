@@ -1,18 +1,26 @@
 extends RefCounted
 
-# Shop items for the player's fighter: sunglasses, stubble and a knitted bobble hat
-# ("петушок"). Built once on every body, then shown or hidden each frame.
+# Shop items for the player's fighter: sunglasses, stubble, headwear (a knitted bobble hat,
+# "петушок", or a 90s mesh trucker cap) and wraps. Built once on every body, then shown or hidden
+# each frame.
 const ITEMS=[
 	{id="glasses",name="ОЧКИ",line="Тёмные очки. Соперник не видит, куда ты смотришь.",price=1500},
 	{id="stubble",name="ЩЕТИНА",line="Трёхдневная небритость. Суровый вид.",price=500},
 	{id="hat",name="ШАПКА-ПЕТУШОК",line="Вязаная шапка «СПОРТ» с кисточкой. Шаурме не налезает.",price=10000},
 	{id="wraps",name="БОКСЁРСКИЕ БИНТЫ",line="Вместо перчаток. Краснеют от точных ударов.",price=250}]
-# Who cannot wear what: the shawarma's filling sticks out of the top, no hat goes on.
-const NOT_ON={hat=[3]}
+# The headwear row flips between these, like the frames: each is its own purchase and gear id.
+const HATS=[
+	{id="hat",name="ШАПКА-ПЕТУШОК",line="Вязаная шапка «СПОРТ» с кисточкой. Шаурме не налезает.",price=10000},
+	{id="cap",name="КЕПКА-СЕТОЧКА",line="Тракер из 90-х: орёл, USA, сетка на затылке.",price=15000}]
+# Who cannot wear what: nothing goes on the shawarma (its filling sticks out) or the corn.
+const NOT_ON={hat=[3,4],cap=[3,4]}
 
 # The knitted crown and cuff share a mipmapped yarn atlas.
 
 # Per model, in body space: [hat band height, head radius at the band, face radius at the mouth].
+# Cap on the band: [tilt back, height over the band, forward], and its size over the head radius.
+const CAP_FIT=Vector3(-.1,-.03,-.01)
+const CAP_SIZE=1.14
 const FIT={0:[1.38,.442,.465],1:[1.38,.46,.47],2:[1.38,.48,.48],3:[1.9,.56,.545],4:[1.38,.421,.448]}
 
 # The transform of node relative to its ancestor top (works before the scene is in the tree).
@@ -48,8 +56,9 @@ static func tie_bandana(body,parts):
 const STYLES=["ВАЙФАРЕРЫ","АВИАТОРЫ","КРУГЛЫЕ"]
 const FRAME_PRICES=[1500,2000,4000]
 
-static func product(index:int,style:int):
+static func product(index:int,style:int,headwear:int=0):
 	var item=ITEMS[index].duplicate()
+	if item.id=="hat": item=HATS[headwear].duplicate()
 	if item.id=="glasses":
 		item.style=style
 		item.price=FRAME_PRICES[style]
@@ -261,6 +270,36 @@ static func build(body:Node3D,parts:Dictionary,k:int) -> Dictionary:
 	hat.visible=false
 	body.add_child(hat)
 	out.hat=hat
+	# The trucker cap (art/trucker_cap.py → cap_trucker.glb, metres, band 9 cm inside, visor
+	# towards +Z): one rigid mesh, sitting a little lower and tipped back a touch.
+	var cap=preload("res://cap_trucker.glb").instantiate()
+	cap.name="GearCap"
+	cap.position=Vector3(0,fit[0]+CAP_FIT.y,CAP_FIT.z)
+	cap.rotation.x=CAP_FIT.x
+	cap.scale=Vector3.ONE*fit[1]/.092*CAP_SIZE
+	# The pattern is near-black twill and mesh: lifted a little so the panels and the eagle read in the ring.
+	var cloth:StandardMaterial3D
+	for m in cap.find_children("*","MeshInstance3D",true,false): cloth=m.mesh.surface_get_material(0).duplicate()
+	cloth.metallic=0.0
+	cloth.normal_enabled=false
+	cloth.albedo_color=Color(1.55,1.55,1.6)
+	cloth.roughness=.82
+	cloth.rim_enabled=true
+	cloth.rim=.25
+	cloth.rim_tint=.6
+	for m in cap.find_children("*","MeshInstance3D",true,false):
+		m.material_override=cloth
+		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	cap.visible=false
+	body.add_child(cap)
+	out.cap=cap
+	# Nothing may peek out from under the cap: the sausage's knot and yellow band, the squash's stem.
+	var under=[]
+	for m in body.get_children():
+		if m is MeshInstance3D and m.mesh and m.visible:
+			var box=rel(m,body)*m.get_aabb()
+			if box.size.y<.5 and box.end.y>fit[0]+.05: under.append(m)
+	out.under=under
 	# The headband (and its tails) comes off under the hat.
 	var band=[]
 	for m in body.get_children():

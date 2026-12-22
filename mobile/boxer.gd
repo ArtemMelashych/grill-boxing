@@ -882,6 +882,27 @@ func separate_limbs(mid,toward,touch):
 
 # Menu timing: start, duration. The first three punches match the fighter card.
 const SHOW_PERIOD=3.35
+# Photo poses (the card's camera): held still, but alive (waving, pumping a glove).
+const POSES=["СТОЙКА","ДЖЕБ","ХУК","АПЕРКОТ","БЛОК","ПОБЕДА","ПОКЛОН","НЕ-НЕ"]
+var held_kind=-1
+var held_clock=0.0
+# After showcase(): put him in photo pose kind (-1 none), easing in from the last one.
+func hold_pose(kind:int,dt:float):
+	if kind!=held_kind:
+		held_kind=kind
+		held_clock=0.0
+	held_clock+=dt
+	var e=curve(held_clock/.3)
+	var ease=1.0-exp(-dt*9.0)
+	victory=lerpf(victory,1.0 if kind==5 else 0.0,ease)
+	bow_w=lerpf(bow_w,1.0 if kind==6 else 0.0,ease)
+	deny=lerpf(deny,1.0 if kind==7 else 0.0,ease)
+	if kind==4: guard=e
+	if kind in [1,2,3]:
+		# The punch thrown out to where it lands and held there.
+		attack=[0,1,2][kind-1]
+		t=lerpf(START[attack],LAND[attack],e)
+		arc=REACH[attack]*profile.reach
 var demo_hand=-1
 const ROUTINES=[
 	[[.36,.30],[.68,.30],[1.01,.47]],

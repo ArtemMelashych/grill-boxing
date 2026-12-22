@@ -1025,6 +1025,16 @@ func outfit_tests():
 		c.coins+=1
 		check(c.shop(frame_item) and c.coins==0 and c.equipped(frame_item),"correct frame price")
 	check(c.shop(gear.product(0,0)) and c.glasses_style==0 and c.worn.count("glasses")==1,"swap owned frames for free")
+	var cap=gear.product(2,0,1)
+	check(cap.id=="cap" and cap.price==15000 and gear.product(2,0,0).id=="hat","hat row flips to the 15000 cap")
+	c.coins=15000
+	check(c.shop(cap) and c.coins==0 and "cap" in c.worn,"buy the cap")
+	c.owned.append("hat")
+	check(c.shop(gear.product(2,0,0)) and "hat" in c.worn and not "cap" in c.worn,"hat takes the cap off")
+	check(c.shop(cap) and "cap" in c.worn and not "hat" in c.worn and c.coins==0,"owned cap goes back on free")
+	var shot=preload("res://photo.gd").frame(Vector2(1688,780))
+	check(is_equal_approx(shot.size.x,624.0) and is_equal_approx(shot.get_center().x,844.0),"photo frame is the 4:5 middle of the screen")
+	check(preload("res://boxer.gd").POSES.size()==8,"eight photo poses")
 	var hud=preload("res://hud.gd").new()
 	hud.turn_shop(PI*.5)
 	var at=hud.shop_angle

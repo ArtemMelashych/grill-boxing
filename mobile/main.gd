@@ -10,9 +10,17 @@ const NetPlay=preload("res://netplay.gd")
 const I18n=preload("res://i18n.gd")
 const Career=preload("res://career.gd")
 const Gear=preload("res://gear.gd")
+const Boxer=preload("res://boxer.gd")
 var career=Career.new()
 var frame_index=0
+var hat_index=0         # which headwear the shop row shows (Gear.HATS)
 var trying=[]   # shop items tried on (not bought): shown on your fighter only while in the shop
+# Screens that show your fighter alone, turning on the spot: the shop, his card and its camera.
+const SHOWROOM=["shop","card","photo"]
+var photo=preload("res://photo.gd").new()
+var pose_index=0        # photo pose (Boxer.POSES)
+var photo_state=""      # "aim", "flash" (taking it) or "review" (the shot, with share buttons)
+var photo_note=""       # what saving or sharing did
 var game=Bout.new()
 var arena=Arena.new()
 var sound=Sound.new()
@@ -94,6 +102,8 @@ func _ready():
 	add_child(vision)
 	add_child(hud)
 	hud.setup(self)
+	photo.app=self
+	add_child(photo)
 	room_input=LineEdit.new()
 	room_input.placeholder_text=I18n.t("Код комнаты (3–16 символов)")
 	room_input.max_length=16
@@ -372,8 +382,51 @@ func action(key):
 			hud.shop_angle=0.
 			hud.shop_idle=0.
 			sound.fx("block",1.25)
+		"hat_prev","hat_next":
+			hat_index=posmod(hat_index+(1 if key=="hat_next" else -1),Gear.HATS.size())
+			# Trying one on swaps to the one now shown.
+			for h in Gear.HATS: trying.erase(h.id)
+			trying.append(Gear.HATS[hat_index].id)
+			hud.shop_angle=0.
+			hud.shop_idle=0.
+			sound.fx("block",1.25)
+		"card":
+			hud.shop_pitch=0.
+			hud.shop_angle=0.
+			hud.shop_idle=1.6
+			hud.drag_from=-1.0
+			flow_screen="card"
+			game.choose(0,career.fighter)
+		"photo":
+			flow_screen="photo"
+			photo_state="aim"
+			photo_note=""
+			hud.shop_idle=0.
+			hud.shop_angle=0.
+			hud.shop_pitch=0.
+			hud.drag_from=-1.0
+		"pose_prev","pose_next":
+			pose_index=posmod(pose_index+(1 if key=="pose_next" else -1),Boxer.POSES.size())
+			sound.fx("block",1.25)
+		"shutter": take_photo()
+		"photo_review":
+			if photo.texture: photo_state="review"
+		"photo_again":
+			photo_state="aim"
+			photo_note=""
+		"photo_close":
+			flow_screen="card"
+			photo_state=""
+			hud.shop_idle=0.
+		"photo_save":
+			photo_note=photo.save()
+			sound.fx("power",1.3)
+		"photo_tiktok","photo_instagram":
+			photo_note=photo.share(key.substr(6))
 		"shop":
 			frame_index=career.glasses_style
+			hud.shop_pitch=0.
+			hat_index=1 if "cap" in career.worn else 0
 			trying.clear()
 			hud.shop_angle=0.
 			hud.shop_idle=1.6
@@ -382,14 +435,18 @@ func action(key):
 			game.choose(0,career.fighter)
 		_:
 			if key.begins_with("try"):
-				var id=Gear.ITEMS[int(key.substr(3))].id
+				var id=Gear.product(int(key.substr(3)),frame_index,hat_index).id
 				if id in trying: trying.erase(id)
-				else: trying.append(id)
+				else:
+					if id in ["hat","cap"]:
+						trying.erase("hat")
+						trying.erase("cap")
+					trying.append(id)
 				sound.fx("block",1.3)
 				hud.queue_redraw()
 				return
 			if key.begins_with("shop") and key!="shop":
-				var item=Gear.product(int(key.substr(4)),frame_index)
+				var item=Gear.product(int(key.substr(4)),frame_index,hat_index)
 				if career.shop(item):
 					trying.erase(item.id)
 					career.save(settings)
@@ -444,7 +501,17 @@ func action(key):
 
 func _input(e):
 	if not ready_to_play or flow_screen=="loading": return
-	if flow_screen=="shop" and e is InputEventKey and e.pressed:
+	if flow_screen in ["card","photo"] and e is InputEventKey and e.pressed and e.physical_keycode==KEY_ESCAPE:
+		action("career" if flow_screen=="card" else ("photo_again" if photo_state=="review" else "photo_close"))
+		return
+	if flow_screen=="photo" and e is InputEventKey and e.pressed and photo_state=="aim":
+		if e.physical_keycode in [KEY_SPACE,KEY_ENTER]:
+			action("shutter")
+			return
+		if e.physical_keycode in [KEY_UP,KEY_DOWN]:
+			action("pose_next" if e.physical_keycode==KEY_DOWN else "pose_prev")
+			return
+	if flow_screen in SHOWROOM and e is InputEventKey and e.pressed:
 		if e.physical_keycode in [KEY_LEFT,KEY_A,KEY_RIGHT,KEY_D]:
 			hud.turn_shop(.18 if e.physical_keycode in [KEY_RIGHT,KEY_D] else -.18)
 			return
@@ -508,7 +575,8 @@ func _physics_process(_dt):
 		return
 	if network.active and flow_screen!="fighters": return
 	var counting=game.phase=="count"
-	game.preview_shop=flow_screen=="shop" and game.phase=="intro"
+	game.preview_shop=flow_screen in SHOWROOM and game.phase=="intro"
+	game.photo_pose=pose_index if flow_screen=="photo" else -1
 	game.inspection=hud.inspection
 	game.tick([player,bot.sample(game)])
 	if counting and game.phase=="fight": publish_phase()
@@ -547,20 +615,26 @@ func _process(dt):
 	smooth.visible=not arena.phone and not arena.low and arena.budget_level==0
 	if game.phase!="pause":
 		# Shop items on your fighter; online the opponent's come with his pick.
+		# Try-ons only in the shop: the card and its photos show what you bought and put on.
 		if flow_screen!="shop": trying.clear()
 		network.local_gear=career.worn
 		network.local_style=career.glasses_style
-		var preview_frames=flow_screen=="shop" and "glasses" in trying
+		var preview_frames="glasses" in trying
 		arena.dolls[player_index if network.active else 0].glasses_style=frame_index if preview_frames else career.glasses_style
 		arena.dolls[1-player_index if network.active else 1].glasses_style=network.remote_style if network.active else 0
 		arena.dolls[player_index if network.active else 0].gear=career.worn+trying if trying else career.worn
 		arena.dolls[1-player_index if network.active else 1].gear=network.remote_gear if network.active else []
-		arena.shop_preview=flow_screen=="shop" and game.phase=="intro"
+		arena.shop_preview=flow_screen in SHOWROOM and game.phase=="intro"
+		# The camera holds still while you frame a photo.
+		if flow_screen=="photo": hud.shop_idle=0.
 		if arena.shop_preview:
 			hud.orbit_shop(dt)
 			arena.shop_angle=hud.shop_angle
+			arena.shop_pitch=hud.shop_pitch
 		if arena.shop_preview and hud.shop_left>0:
 			arena.shop_center=(hud.area.position.x+hud.shop_left)*.5/maxf(1.,hud.size.x)
+		if flow_screen=="photo": arena.shop_center=.5
+		arena.shop_far=move_toward(arena.shop_far,1.0 if flow_screen=="photo" else 0.0,dt*3.0)
 		arena.update(game,dt,sound)
 		update_vision(dt)
 		hud.queue_redraw()
@@ -739,3 +813,16 @@ func online_selection_received(slot: int, fighter_index: int, is_ready: bool):
 	game.choose(slot,clampi(fighter_index,0,game.roster.size()-1))
 	network.remote_fighter_ready=is_ready
 	if hud: hud.queue_redraw()
+
+# The shutter: the flash and click at once, the picture a frame later, then the shot with its buttons.
+func take_photo():
+	if photo.busy or photo_state!="aim": return
+	var who=game.roster[career.fighter]
+	photo.who=who.title
+	photo.line=Hud.ROLES[clampi(who.model_index,0,Hud.ROLES.size()-1)]
+	photo_state="flash"
+	photo_note=""
+	hud.shot_clock=Time.get_ticks_msec()
+	sound.fx("shutter",1.0,0.0)
+	await photo.shoot(arena.camera)
+	if flow_screen=="photo": photo_state="review"
