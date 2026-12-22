@@ -711,7 +711,197 @@ func language_tests():
 	L.lang=was
 	L.cache.clear()
 
+func directional_tests():
+	var pad=preload("res://controls.gd").new()
+	var wire=preload("res://netplay.gd").new()
+	var replay=preload("res://replay.gd").new()
+	pad.layout(Rect2(0,0,1280,720))
+	pad.touch(1,pad.stick+Vector2.DOWN*pad.radius,true,true)
+	pad.touch(2,pad.centers[2],true,true)
+	var cmd=wire._unpack_input(wire._pack_input(pad.sample()))
+	var cover=replay.command(replay.command_row(cmd))
+	check(cover.low and cover.block and cover.move.y>.99,"low guard survives both network formats")
+	for hand in 3:
+		for body in [true,false]:
+			var g=fight_at(1.53)
+			var events=[]
+			g.event.connect(func(k,_b,_s):
+				if k in ["block","hit"]: events.append(k))
+			for j in 35: g.tick([frame(),cover])
+			var b=g.pair[1]
+			check(b.low_guard>.99 and b.fists[0].y<b.torso.y+.2 and absf(b.pos.y)<.01,"planted rib guard")
+			var punch=frame(Vector2.DOWN if body else Vector2.ZERO,hand)
+			punch.low=body
+			g.tick([punch,cover])
+			for j in 65: g.tick([frame(),cover])
+			check(events==(["block"] if body else ["hit"]),["rib guard",hand,body,events])
+	for s in [-1,1]:
+		for hand in 3:
+			var g=fight_at(1.65)
+			pad.clear()
+			var v=Vector2(s,1).normalized()
+			pad.touch(1,pad.stick+v*pad.radius,true,true)
+			pad.touch(2,pad.centers[[0,1,3][hand]],true,true)
+			if hand==1: pad.touch(2,Vector2.ZERO,false,true)
+			cmd=replay.command(replay.command_row(wire._unpack_input(wire._pack_input(pad.sample()))))
+			g.tick([cmd,frame()])
+			for i in 12: g.tick([pad.sample(),frame()])
+			var a=g.pair[0]
+			check(a.attack==hand and not a.low_attack and a.slip.dot(v)>.2 and absf(a.slip.cross(v))<.01,["diagonal attack",s,hand])
+	wire.free()
+
+func rope_follow_up_tests():
+	for s in [-1,1]:
+		for heavy in [true,false]:
+			var g=fight_at(2)
+			g.referee_enabled=true
+			var a=g.pair[0]
+			var b=g.pair[1]
+			a.pos=Vector2(1.2*s,0)
+			b.pos=Vector2(4.0*s,0)
+			a.dir=Vector2(s,0)
+			b.dir=-a.dir
+			g.referee_x=2.66*s
+			g.referee_z=-1.52
+			b.start_stagger(a.dir,g.notify)
+			if heavy:
+				b.hang=2.15
+				b.stagger=0
+				b.slow_hang_exit=true
+			for j in 134:
+				var hand=0 if j==62 else (1 if j==97 else -1)
+				g.tick([frame(Vector2(s,0),hand),frame()])
+			check(b.received>=2,["pursue and land two punches against ropes",s,heavy,b.received,a.pos,b.pos])
+
+func lunge_tests():
+	var pad=preload("res://controls.gd").new()
+	pad.layout(Rect2(0,0,1280,720))
+	for side in [-1,1]:
+		var g=fight_at(2.42)
+		var a=g.pair[0]
+		var b=g.pair[1]
+		for p in g.pair:
+			p.pos.x*=side
+			p.dir.x*=side
+			for j in 2: p.feet[j].x*=side
+		pad.clear()
+		for i in 2:
+			pad.touch(1,pad.stick+Vector2.RIGHT*side*pad.radius,true,true)
+			g.tick([pad.sample(),frame()])
+			pad.touch(1,pad.stick,false,true)
+		pad.touch(2,pad.centers[1],true,true)
+		g.tick([pad.sample(),frame()])
+		pad.touch(2,pad.centers[1],false,true)
+		g.tick([pad.sample(),frame()])
+		check(a.lunging and not a.spin_active and not a.charged_attack,"double toward plus right")
+		var lifts=[]
+		var raised=[false,false]
+		var lean=0.0
+		var back=0.0
+		var spread=0.0
+		for i in 165:
+			g.tick([frame(),frame()])
+			lean=maxf(lean,a.bend)
+			if b.rock_left>0:
+				back=minf(back,b.bend)
+				spread=maxf(spread,b.fists[0].distance_to(b.fists[1]))
+				for j in 2:
+					if not raised[j] and b.feet[j].y>.05: lifts.append(j)
+					raised[j]=b.feet[j].y>.05
+		check(b.received==1 and a.pos.x*side>-.5 and lean>.35,["lunge reach",b.received,a.pos,lean])
+		check(lifts==[0,1,0] and back<-.25 and spread>1.8,["three steps and arms wide",lifts,back,spread])
+		check(b.pos.x*side>2 and b.rock_left==0 and not b.rocked,"back on feet after lunge")
+	var damage=[]
+	for lunge in [false,true]:
+		var g=fight_at(1.6)
+		g.rng.seed=1234
+		var a=g.pair[0]
+		a.lunging=lunge
+		a.fatigue=82
+		a.resolve(g.pair[1],{hand=1,block=false,counter=false,flank=false,zone="head",zone_scale=1.0},g.now,g.notify)
+		damage.append(100.0-g.pair[1].hp)
+	check(is_equal_approx(damage[1]/damage[0],1.15),["lunge bonus",damage])
+	var g=fight_at(1.55)
+	var guard=frame(Vector2.ZERO,-1,true)
+	for i in 36: g.tick([guard,guard])
+	var shove=frame(Vector2.RIGHT,-1,true)
+	shove.double=Vector2.RIGHT
+	g.tick([shove,guard])
+	for i in 18: g.tick([frame(),guard])
+	check(g.pair[1].broken>0 and g.pair[1].guard==0,"shove breaks held block")
+	g=fight_at(1.6)
+	for i in 35: g.tick([frame(),guard])
+	var cmd=frame(Vector2.RIGHT,1)
+	cmd.double=Vector2.RIGHT
+	g.tick([cmd,guard])
+	for i in 75: g.tick([frame(),guard])
+	var chip=g.pair[0].POWER[1]*g.pair[0].LUNGE_DAMAGE*.07
+	check(is_equal_approx(g.pair[1].hp,100.0-chip) and g.pair[1].received==0 and not g.pair[1].three_steps,"guard absorbs running right with normal chip damage")
+
+# The rig is not in a tree here, so its cached global poses never refresh: chain the local ones.
+func bone_world(sk:Skeleton3D,bone:int) -> Transform3D:
+	var t=sk.get_bone_pose(bone)
+	var p=sk.get_bone_parent(bone)
+	while p>=0:
+		t=sk.get_bone_pose(p)*t
+		p=sk.get_bone_parent(p)
+	return t
+
+func ringside_tests():
+	var nurse=preload("res://ringside.gd").new()
+	var lap=nurse.lap
+	var length=lap.get_baked_length()
+	var sides=[false,false,false,false]
+	var clear=true
+	var previous=lap.sample_baked(length-.05)
+	for i in 800:
+		var point=lap.sample_baked(length*i/800)
+		clear=clear and point.distance_to(previous)<.06 and (absf(point.x)>5.65 or absf(point.y)>3.56)
+		for axis in 2:
+			if absf(point[axis])<.1: sides[axis*2+int(point[1-axis]>0)]=true
+		previous=point
+	check(clear and length>37 and not false in sides,"continuous lap past all posts")
+	var g=fight_at(1.6)
+	for i in 300: nurse.update(g,.05,null)
+	check(nurse.state==nurse.AWAY,"no nurse during normal play")
+	# Apply the procedural layer to a neutral base as the referee counts.
+	nurse.state=nurse.WAITING
+	g.phase="down"
+	var motion=nurse.motion
+	var sk=motion.rig
+	var deepest=0.0
+	var steady=true
+	var blinking=false
+	for i in 210:
+		g.counted=i/60
+		g.rising=i>=150
+		sk.reset_bone_poses()
+		motion.animate(nurse,g,1.0/60,0)
+		var nod=bone_world(sk,motion.head).basis.get_euler().x
+		deepest=minf(deepest,nod)
+		steady=steady and bone_world(sk,motion.tray).basis.y.dot(Vector3.UP)>.99
+		blinking=blinking or sk.get_bone_pose(motion.eyes[0][0]).basis.get_euler().x<-.65
+	check(steady and deepest<-.2,"tray stays level during inspection")
+	check(blinking and motion.relief>.95 and bone_world(sk,motion.head).basis.get_euler().x>deepest+.15,"blink and look up on recovery")
+	for start in [Vector2(-2,3.89),Vector2(5.98,-1),Vector2(-5.98,2.4)]:
+		for at in [Vector2(4,0),Vector2(-4,1),Vector2(-1,-1),Vector2(2,1)]:
+			nurse.offset=lap.get_closest_offset(start)
+			var destination=nurse.station(at)
+			nurse.route_to(lap.get_closest_offset(destination))
+			var safe=nurse.remaining<=length*.5
+			for j in 128:
+				var p=nurse.point_at(nurse.offset+nurse.travel*nurse.remaining*j/127.0).abs()
+				safe=safe and (p.x>=5.65 or p.y>=3.56) and p.x<nurse.EDGE.x and p.y<nurse.EDGE.y
+			var end=nurse.point_at(nurse.offset+nurse.travel*nurse.remaining)
+			check(safe and end.distance_to(destination)<.01,["route stays on apron",start,at,end])
+	nurse.actor.free()
+	nurse.free()
+
 func _initialize():
+	ringside_tests()
+	lunge_tests()
+	directional_tests()
+	rope_follow_up_tests()
 	wig_tests()
 	wig_floor_tests()
 	sick_tests()

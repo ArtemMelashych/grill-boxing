@@ -5,6 +5,7 @@ const DT = 1.0/120
 const LIMIT = Vector2(4.05,1.94)
 # Rope lines (x for the side ropes, z for the front and back ones).
 const ROPE = Vector2(4.66,2.57)
+const APRON_EDGE = ROPE+Vector2(2.16,2.16)
 const ROPE_LOAD = [.08,.33,1.0,.23]
 const ROPE_RADIUS = .044
 const ROPE_STEP = .473
@@ -172,6 +173,7 @@ var wig_pick := -1.0
 var score := 0.0
 var wins := 0
 var guard := 0.0
+var low_guard := 0.0  # glove travel between the cheeks and ribs
 var held := 0.0
 var stun := 0.0
 # Seconds left of the stagger after an unblocked right (hook or uppercut): backs off, shakes it off.
@@ -270,6 +272,10 @@ var charge_forward := false
 var queued_forward_charge := false
 var charged_forward_attack := false
 var queued_spin := false
+var queued_lunge := false
+var lunging := false
+var three_steps := false
+const LUNGE_DAMAGE=1.15
 var spin_active := false
 var spin_turn_started := false
 var spin_elapsed := 0.0
@@ -331,6 +337,8 @@ func can_pick() -> bool:
 func cancel_hands():
 	attack=-1
 	queued=-1
+	queued_lunge=false
+	lunging=false
 	queued_spin=false
 	charging_right=false
 	charge_forward=false
@@ -344,8 +352,9 @@ func cancel_hands():
 	charge_time=0
 	charge_w=0
 
-func start_rock():
-	rocked=true
+func start_rock(push=Vector2.ZERO):
+	three_steps=push!=Vector2.ZERO
+	if not three_steps: rocked=true
 	rock_left=ROCK_WINDOW
 	cancel_hands()
 	guard=0
@@ -354,17 +363,31 @@ func start_rock():
 	clinch_t=-1
 	vel=Vector2.ZERO
 	rock_start=pos
-	retreat=-dir*.43
+	retreat=push.normalized()*1.14 if three_steps else -dir*.43
+	if three_steps:
+		lean_v=0
+		lean=0
+		support=1
 	for i in 2:
 		if absf(retreat[i])>.001:
 			retreat*=sat((LIMIT[i]-signf(retreat[i])*pos[i])/absf(retreat[i]))
 	if retreat.length()<.15: retreat=Vector2.ZERO
 	step_from=feet.duplicate()
-	support=1 if active==0 or (active<0 and (feet[0]-feet[1]).dot(xyz(dir,0))<0) else 0
+	if not three_steps: support=1 if active==0 or (active<0 and (feet[0]-feet[1]).dot(xyz(dir,0))<0) else 0
 	active=-1
 
 func stagger_step():
 	var u=1.0-rock_left/ROCK_WINDOW
+	if three_steps:
+		# Rear foot catches the blow, lead foot follows, rear foot braces.
+		var first=curve(u/.31)
+		var second=curve((u-.31)/.31)
+		var third=curve((u-.62)/.32)
+		pos=rock_start+retreat*(.42*first+.34*second+.24*third)
+		var lift=.13*sat(retreat.length()/.55)
+		feet[0]=joint_limit(step_from[0]+xyz(retreat*(.54*first+.46*third),lift*(sin(PI*first)+.72*sin(PI*third))-step_from[0].y*first),.33)
+		feet[1]=joint_limit(step_from[1]+xyz(retreat*second,lift*sin(PI*second)-step_from[1].y*second),.33)
+		return
 	var progress=.62*curve(u/.36)+.38*curve((u-.35)/.32)
 	pos=rock_start+retreat*progress
 	for j in 2:
@@ -372,6 +395,19 @@ func stagger_step():
 		var p=sat(u/.31 if first else (u-.34)/.29)
 		var arc=sin(PI*p)
 		feet[j]=step_from[j]+xyz(retreat*curve(p),-step_from[j].y*curve(p)+arc*(.105 if first else .067)*sat(retreat.length()/.32))
+
+func queue_punch(input,now):
+	queued=input.hand
+	queued_charge=false
+	# The pad carries the last double tap until the right button is released.
+	var tap:Vector2=input.get("spin",Vector2.ZERO)
+	if tap.is_zero_approx(): tap=input.get("double",Vector2.ZERO)
+	var toward=tap.normalized().dot(dir)
+	queued_spin=queued==1 and toward<-.5
+	queued_groin=bool(input.get("groin",false))
+	queued_low=bool(input.get("low",false)) or queued_groin
+	queued_lunge=queued==1 and toward>.5 and not input.block and not queued_low
+	until=now+.18
 
 func advance(b,input,now,emit):
 	head_rock=maxf(0.0,head_rock-DT*.45)
@@ -427,13 +463,7 @@ func advance(b,input,now,emit):
 		charge_broken=false
 		input.hand=-1
 	if input.hand>=0 and not released_charge:
-		queued=input.hand
-		queued_charge=false
-		var spin_tap:Vector2=input.get("spin",Vector2.ZERO)
-		queued_spin=input.hand==1 and spin_tap.length_squared()>.01 and spin_tap.normalized().dot(dir)<-.5
-		queued_groin=bool(input.get("groin",false))
-		queued_low=bool(input.get("low",false)) or queued_groin
-		until=now+.18
+		queue_punch(input,now)
 	if lost>0:
 		# Disoriented: no punches, no guard, legs wander off where they like.
 		lost=maxf(0,lost-DT)
@@ -484,6 +514,7 @@ func advance(b,input,now,emit):
 		if charged_attack and contact<0 and previous_t<LAND[1] and t>=LAND[1]: vel+=dir*1.4   # overcommitted
 		if t>=END[attack]:
 			attack=-1
+			lunging=false
 			t=0
 			contact=-1
 			if charged_attack: charge_w=0
@@ -496,6 +527,9 @@ func advance(b,input,now,emit):
 		queued_forward_charge=false
 	if hp>0 and now-pain>3: hp=minf(100,hp+.45*DT)
 	var blocking=input.block and attack<0 and stun==0 and broken==0 and not hanging and not spin_active and rope_drive_timer<=0.0
+	var cover_body=blocking and move.y>.6 and absf(move.x)<.45
+	low_guard=move_toward(low_guard,1.0 if cover_body else 0.0,DT*9)
+	if cover_body: move=Vector2.ZERO
 	held=held+DT if blocking else 0.0
 	var guard_rate=6.0+5.0*(guard if blocking else 1.0-guard)
 	guard=sat(guard+DT*guard_rate*(1 if blocking else -1))
@@ -570,6 +604,7 @@ func advance(b,input,now,emit):
 			charge_forward=false
 			queued_forward_charge=false
 			spin_active=queued_spin and queued==1 and not charged_attack
+			lunging=queued_lunge and queued==1 and not charged_attack and not spin_active
 			spin_turn_started=false
 			spin_elapsed=0.0
 			spin_origin=dir
@@ -583,7 +618,7 @@ func advance(b,input,now,emit):
 			contact=-1
 			drive=clampf(vel.dot(dir)*.11,-.13,.19)
 			fatigue=energy
-			arc=maxf(.92,minf(REACH[attack]*profile.reach,gap-.31))
+			arc=maxf(.92,minf(REACH[attack]*profile.reach,gap-.31+.25*b.hang_w))
 			energy-=energy_cost
 			regen=.16
 			if charged_attack:
@@ -624,7 +659,14 @@ func advance(b,input,now,emit):
 	if clinch_t>=0 and clinch_t<.16:
 		var shove=drive_curve(clinch_t/.16)-drive_curve((clinch_t-DT)/.16)
 		vel+=push_axis*shove
-	if attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
+	if attack==1 and lunging and contact<0:
+		# Push off before the glove extends. Stop the rush at body contact.
+		var surge=curve((t-.025)/.275)-curve((previous_t-.025)/.275)
+		# Reserve space for the leaning head and the defender's guard.
+		var room=maxf(0,gap-maxf(1.68,profile.body_radius+b.profile.body_radius+.06))
+		if vel.dot(dir)>0: vel-=dir*vel.dot(dir)
+		pos+=dir*minf(room,.92*maxf(0,surge))
+	elif attack>=0 and t>=START[attack] and previous_t<START[attack] and gap>1.45:
 		vel+=dir*[1.15,1.35,.72][attack]*sat((gap-1.45)/.36)
 	pos+=vel*DT
 	if rope_spring>=0.0:
@@ -667,13 +709,18 @@ func advance(b,input,now,emit):
 			vel*=.35
 	# Punching with a sideways direction held: throws it leaning off to that side.
 	var side_lean=Vector2.ZERO
-	if attack>=0 and move:
-		var lat=move.project(dir.orthogonal())
-		if lat.length()>.3: side_lean=lat.normalized()*.24
+	var diagonal=absf(move.x)>.4 and absf(move.y)>.4
+	if (attack>=0 or charging_right) and move and not spin_active:
+		if diagonal:
+			# Retain both components of the stick, just as when leaning in guard.
+			side_lean=move.normalized()*.34
+		elif attack>=0:
+			var lat=move.project(dir.orthogonal())
+			if lat.length()>.3: side_lean=lat.normalized()*.24
 	var balance=move.normalized()*.34 if blocking else side_lean
 	# Behind the guard he reads the incoming punch: slips a jab, bobs under a hook, sways back from an uppercut.
 	var target_evade=0.0
-	if blocking and b.attack>=0 and b.contact<0 and not b.charged_attack:
+	if blocking and not cover_body and b.attack>=0 and b.contact<0 and not b.charged_attack:
 		var land_at=LAND[b.attack]
 		# Fully committed by the time the fist is halfway out: a jab meets the gloves well before its landing point.
 		target_evade=sat(b.t/(START[b.attack]+(land_at-START[b.attack])*.45))*(1-sat((b.t-land_at)/.14))
@@ -730,6 +777,8 @@ func shove(b,emit):
 	b.clinch_role=0
 	b.cancel_hands()
 	b.guard=0
+	b.low_guard=0
+	b.held=0
 	b.broken=maxf(b.broken,.45)
 	b.stun=maxf(b.stun,.3)
 	b.vel=dir*5.6
@@ -738,6 +787,10 @@ func shove(b,emit):
 
 func release_charge(now):
 	queued=1
+	queued_lunge=false
+	queued_spin=false
+	queued_low=false
+	queued_groin=false
 	queued_charge=charge_time+0.00001>=1.0 and charge_start_energy>CHARGE_MIN and energy>CHARGE_MIN
 	queued_forward_charge=charge_forward
 	charge_forward=false
@@ -890,8 +943,13 @@ func pose(now,target_height):
 		ext=pow(progress,1.35)*follow
 		wind=0
 	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
-	var dodge=curve(guard)*.322
+	var ribs=curve(low_guard)*curve(guard)
+	var dodge=curve(guard)*.322*(1.0-ribs)
 	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
+	if lunging and attack==1:
+		var thrust=curve(u/.245)*(1-curve((u-.34)/.32))
+		bend+=.235*thrust
+		flex-=.12*thrust
 	if loaded: bend+=.06*hip_drive   # a little weight forward; the arm does the work
 	if evade>0:
 		if evade_kind==1:
@@ -937,7 +995,7 @@ func pose(now,target_height):
 		y=.81+flex
 	if unsteady:
 		slip=dir.orthogonal()*(.09*sin(10*u_rock)*unsteady)
-		bend-=.13*unsteady*cos(u_rock*8)
+		bend-=(.49 if three_steps else .13*cos(u_rock*8))*unsteady
 		flex-=.115*unsteady
 		y=.81+flex
 	hook_level=follow if loaded else curve(charge_w/.78)
@@ -956,6 +1014,10 @@ func pose(now,target_height):
 		var front=.555-.14*s*(1-guard)+.025*guard-dodge*.81-(wind*.149 if punching else 0.0)-lean*.69
 		var side=s*(.418-.224*guard)+.038*sin(now*4+id)
 		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
+		if ribs>0:
+			front=lerpf(front,.59,ribs)
+			side=lerpf(side,s*.206,ribs)
+			height=lerpf(height,profile.torso_height*profile.stature+.106+.018*sin(now*5),ribs)
 		if loaded and i==1:
 			# The glove trails the shoulder, then cuts across the target at full speed.
 			var travel=pow(progress,1.35)
@@ -1008,7 +1070,15 @@ func pose(now,target_height):
 			front=lerpf(front,.2,glove_up)
 			side=lerpf(side,s*.42,glove_up)
 			height=lerpf(height,2.5*profile.stature+profile.head_height-1.97,glove_up)
-		height-=.53*unsteady
+		if three_steps and unsteady>0:
+			front=lerpf(front,-.12,unsteady)
+			side=lerpf(side,s*1.04,unsteady)
+			height=lerpf(height,2.1+.14*sin(PI*u_rock),unsteady)
+		else: height-=.53*unsteady
+		if broken>0:
+			var open=curve(broken/.22)
+			side=lerpf(side,s*.8,open)
+			height=lerpf(height,1.34,open)
 		height-=.23*exhaustion*(1-guard)*(1-ext if punching else 1.0)
 		if i==0 and windup>0:
 			front=lerpf(front,.51,windup)
@@ -1154,7 +1224,7 @@ func keep_inside_ropes():
 func belt_height(b): return b.y+.04   # just above the white belt plate
 
 func check_contact(b):
-	if b.stagger>0: return {}
+	if b.stagger>0 and b.stagger_kind==0: return {}
 	if foul_aim and attack>=0 and contact<0 and t>=START[attack] and t<=LAND[attack]+.017:
 		var fist=fists[mini(1,attack)]
 		var belt=xyz(b.pos,belt_height(b))
@@ -1166,14 +1236,17 @@ func check_contact(b):
 	var p=fists[mini(1,attack)]
 	var alignment=(pos-b.pos).normalized().dot(b.dir)
 	var around=attack==1 and alignment<.82
-	var block=b.guard>.67 and not b.broken and not around and alignment>.32 and minf(p.distance_to(b.fists[0]),p.distance_to(b.fists[1]))<profile.glove_radius+b.profile.glove_radius-.01
+	# Crossing between the two guard heights leaves a brief opening. A body
+	# guard never absorbs the early, rising part of a punch aimed at the head.
+	var covered=b.low_guard>.68 if low_attack else b.low_guard<.32
+	var block=covered and b.guard>.67 and not b.broken and not around and alignment>.32 and minf(p.distance_to(b.fists[0]),p.distance_to(b.fists[1]))<profile.glove_radius+b.profile.glove_radius-.01
 	if attack==2 and not low_attack and p.y<b.head.y-.41: return {}
 	var head_dist=p.distance_to(b.head)
 	var torso_dist=p.distance_to(b.torso)
 	var head_hit=head_dist<=profile.glove_radius+b.profile.head_radius and not low_attack
 	var torso_hit=torso_dist<=profile.glove_radius+b.profile.torso_radius
 	if not block and not head_hit and not torso_hit: return {}
-	if not block and torso_hit and (not head_hit or torso_dist<head_dist):
+	if (block and low_attack) or (not block and torso_hit and (not head_hit or torso_dist<head_dist)):
 		var body_scale=clampf(1.0-absf(p.y-b.torso.y)/maxf(.1,profile.glove_radius+b.profile.torso_radius),.45,1.0)
 		contact=t
 		return {hand=attack,block=block,flank=around,counter=b.attack>=0 and b.contact<0,zone="body",zone_scale=body_scale,point=p}
@@ -1198,10 +1271,12 @@ func resolve(b,c,now,emit):
 	var parry=c.block and b.held<.21
 	var stamina_impact=.52+.68*pow(sat(fatigue/100.0),1.45)
 	var charged=charged_attack and h==1
+	var lunge=lunging and h==1 and not charged
 	var charged_forward=charged and charged_forward_attack
 	var precision=.78+.22*c.zone_scale
 	var impulse=(.88 if c.block else minf(5.2,[2.17,3.5,2.45][h]*stamina_impact*profile.power*precision*(1.34 if charged else 1.0)))*clampf(1+.058*(vel-b.vel).dot(dir),.8,1.26)
 	var power=POWER[h]*profile.power
+	if lunge: power*=LUNGE_DAMAGE
 	if charged: power*=2.5
 	b.last_contact=c.get("point",b.head)
 	b.impact=stamina_impact*profile.power*c.zone_scale*(1.55 if charged else 1.0)
@@ -1363,6 +1438,7 @@ func resolve(b,c,now,emit):
 			b.daze=DAZE
 			b.vel+=dir*.5
 		b.attack=-1
+		b.lunging=false
 		b.spin_active=false
 		b.spin_turn_started=false
 		b.charged_attack=false
@@ -1384,6 +1460,8 @@ func resolve(b,c,now,emit):
 		b.start_rock()
 	b.energy=minf(b.energy,b.energy_limit())
 	lean_recoil(b,impulse,h,c.block)
+	if lunge and not c.block and b.hp>0 and not b.floored and b.rock_left<=0 and b.hang<=0 and b.stagger<=0:
+		b.start_rock(dir)
 	if charged and not c.block:
 		# The super hook whips his head round and throws him off his feet a step.
 		b.tilt_v*=2.3

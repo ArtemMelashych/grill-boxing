@@ -170,30 +170,17 @@ func move_referee():
 		referee_x=step.x
 		referee_z=step.y
 		return
-	# After a forward super sends a fighter into the ropes, the referee moves
-	# between them. The arena collision slows a direct rush, while a sidestep
-	# still leaves a lane for a follow-up punch.
-	var rope_hanger=null
-	for fighter in pair:
-		if fighter.hang>0.0 and fighter.slow_hang_exit and fighter.hp>0.0:
-			rope_hanger=fighter
-			break
-	if rope_hanger:
-		var attacker=pair[1-rope_hanger.id]
-		var toward=rope_hanger.pos.direction_to(attacker.pos)
-		if toward.length_squared()<.001: toward=-rope_hanger.dir
-		var spot=(rope_hanger.pos+toward*(rope_hanger.profile.body_radius+1.4)).clamp(Vector2(-3.55,-1.62),Vector2(3.55,1.35))
-		var step=current.move_toward(spot,DT*3.2)
-		referee_speed=current.distance_to(step)/DT
-		referee_x=step.x
-		referee_z=step.y
-		return
+	# Monitor a rope flurry from beside the line of attack, never across it.
+	var flurry=rope_flurry()
 	var middle=(pair[0].pos+pair[1].pos)*.5
 	var goal=current
 	var best=INF
 	for i in 20:
 		var angle=TAU*i/20.0
 		var candidate=(middle+Vector2(cos(angle),sin(angle))*1.85).clamp(Vector2(-3.5,-1.7),Vector2(3.5,1.3))
+		if flurry:
+			var closest=Geometry2D.get_closest_point_to_segment(candidate,pair[0].pos,pair[1].pos)
+			if closest.distance_to(candidate)<1.44: continue
 		var safe=true
 		for fighter in pair:
 			if keep_off(candidate,fighter,fighter.profile.body_radius+1.12)!=candidate: safe=false
@@ -201,7 +188,7 @@ func move_referee():
 		if safe and score<best:
 			best=score
 			goal=candidate
-	var next=current.move_toward(goal,DT*2.35)
+	var next=current.move_toward(goal,DT*(3.8 if flurry else 2.35))
 	for fighter in pair:
 		# A knocked-out man still lies there after the bout: keep off all of him.
 		next=keep_off(next,fighter,fighter.profile.body_radius+(.72 if fallen_lying(fighter) else 1.12))
@@ -1003,8 +990,21 @@ func constrain():
 	if referee_enabled:
 		constrain_referee()
 
+func rope_flurry():
+	if phase!="fight": return false
+	for p in pair:
+		if p.hang>0 or p.hang_w>0 or p.rope_drive_timer>0: return true
+	return false
+
 func constrain_referee():
 	var centre=Vector2(referee_x,referee_z)
+	if rope_flurry():
+		# The official gives way to the pursuing boxer, keeping physical clearance.
+		for p in pair:
+			centre=keep_off(centre,p,p.profile.body_radius+REF_BODY)
+		referee_x=clampf(centre.x,-3.65,3.65)
+		referee_z=clampf(centre.y,-1.72,1.45)
+		return
 	for fighter in pair:
 		var offset=fighter.pos-centre
 		# Close work in the sick scene (looking him over, raising the winner's hand): just his roll's
@@ -1098,12 +1098,10 @@ func tick(inputs):
 	if freeze>0:
 		for i in 2:
 			if pair[i].rock_left>0: continue
-			if inputs[i].get("release_right",false) and pair[i].charging_right:
-				pair[i].release_charge(now)
-			elif inputs[i].hand>=0 and not (inputs[i].get("release_right",false) and pair[i].charge_broken):
-				pair[i].queued=inputs[i].hand
-				pair[i].queued_charge=false
-				pair[i].until=now+.18
+			var released=inputs[i].get("release_right",false)
+			if released and pair[i].charging_right and pair[i].release_charge(now): continue
+			if inputs[i].hand>=0 and not (released and pair[i].charge_broken):
+				pair[i].queue_punch(inputs[i],now)
 		freeze-=DT
 		return
 	match phase:

@@ -127,6 +127,8 @@ func sample():
 	# Down arrow held (straight down, not a diagonal) as the punch goes: it goes to the body.
 	var groin=punch>=0 and Time.get_ticks_msec()<groin_until
 	if groin: groin_until=-100000
+	# A double tap used for a shove cannot also arm a running right.
+	if double and (2 in fingers.values() or KEY_R in keys): spin_tap=Vector2.ZERO
 	var spin=spin_tap if punch==1 and Time.get_ticks_msec()<spin_tap_until else Vector2.ZERO
 	if punch==1 and Time.get_ticks_msec()>=spin_tap_until: spin_tap=Vector2.ZERO
 	if spin: spin_tap=Vector2.ZERO

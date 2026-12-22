@@ -2,6 +2,7 @@ extends Node3D
 const Doll=preload("res://doll.gd")
 const B=preload("res://boxer.gd")
 var stage
+var ringside=preload("res://ringside.gd").new()
 var referee
 var referee_motion
 var camera=Camera3D.new()
@@ -89,6 +90,8 @@ func _ready():
 	add_child(rim)
 	stage=preload("res://boxing.glb").instantiate()
 	add_child(stage)
+	add_child(ringside)
+	ringside.widen(stage)
 	referee=preload("res://referee.glb").instantiate()
 	referee.name="TowelReferee"
 	referee.position=Vector3(0,.081,-1.65)
@@ -106,6 +109,7 @@ func _ready():
 	for d in dolls: d.shadow_casters()
 	for i in 21:
 		var n=stage.find_child("Fan"+str(i),true,false)
+		n.position.z-=2.21
 		var arms=[]
 		for j in 2: arms.append(n.find_child("Wave%dx%d"%[i,j],true,false))
 		crowd.append({node=n,base=n.position,arms=arms,flash=n.find_child("Flash"+str(i),true,false)})
@@ -192,7 +196,7 @@ func batch_fans():
 		mm.transform_format=MultiMesh.TRANSFORM_3D
 		mm.mesh=group[0].mesh
 		mm.instance_count=group.size()
-		mm.custom_aabb=AABB(Vector3(-9,-1,-10),Vector3(18,5,9))
+		mm.custom_aabb=AABB(Vector3(-9,-1,-14),Vector3(18,5,13))
 		draw.multimesh=mm
 		draw.cast_shadow=0
 		add_child(draw)
@@ -571,7 +575,7 @@ func update(game,dt,sound):
 	var a=game.pair[0]
 	var b=game.pair[1]
 	var now=game.now
-	var down=a if a.down else b
+	var down=game.pair[game.downed] if game.phase=="down" and game.downed>=0 else (a if a.down else b)
 	var ko=B.curve(down.fall_pose if down.knockdown_fall else down.down/.6)
 	var depth=absf(a.pos.y-b.pos.y)
 	var gap=absf(a.pos.x-b.pos.x)
@@ -603,6 +607,7 @@ func update(game,dt,sound):
 		pitch=lerpf(pitch,.12,1-exp(-dt*6))
 	camera.position=focus+Vector3(sin(now*211)*game.shake,boom*sin(pitch)+cos(now*187)*game.shake,boom*cos(pitch))
 	camera.look_at(focus)
+	if warm_left==0: ringside.update(game,dt,camera)
 	outside.visible=down.over
 	for p in game.pair:
 		if warm_left==0 and game.phase=="intro" and game.select<2 and p.id!=game.select:
@@ -631,7 +636,9 @@ func update(game,dt,sound):
 			var heading=q.vel.normalized() if q.vel.length()>.01 else Vector3.FORWARD
 			var basis=Basis.looking_at(heading,Vector3.RIGHT if absf(heading.y)>.98 else Vector3.UP).scaled_local(q.size) if alive else Basis.from_scale(Vector3.ZERO)
 			mm.set_instance_transform(i,Transform3D(basis,q.pos))
-	if warm_left>0: warm_up()
+	if warm_left>0:
+		warm_up()
+		if warm_left>0: ringside.actor.position=Vector3(0,0,-3.9)
 	var update_fans=now-last_fans>=(.065 if low or budget_level else .029)
 	for i in crowd.size():
 		if not update_fans: break

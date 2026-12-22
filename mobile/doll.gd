@@ -858,13 +858,19 @@ func update_wig(a,game):
 		lying.y=wig_height(orient)+.32*sin(PI*u)
 		if wig_flip>=.42: wig_flip=-1.0
 	if a.wig_gone:
-		# Under the bottom rope and off the edge of the ring.
+		# Slide across the apron before tumbling off the raised platform.
 		var g=game.now-a.wig_land
-		if g>1.1:
+		if g>1.8:
 			wig.hide()
 			return
-		var tumble=Basis(B.xyz(a.wig_out.orthogonal(),0).normalized(),-5.0*maxf(0.0,g-.12))
-		var pos=B.xyz(a.wig_pos+a.wig_out*(1.4*g),lying.y-6.0*maxf(0.0,g-.12)*maxf(0.0,g-.12))
+		var axis=0 if absf(a.wig_pos.x)>B.ROPE.x-.08 else 1
+		var edge=a.wig_pos+a.wig_out*.52
+		edge[axis]=signf(a.wig_pos[axis])*(B.APRON_EDGE[axis]+.32)
+		var slide=edge-a.wig_pos
+		var drop=maxf(0.0,g-.9)
+		var glide=minf(g/.9,1.0)
+		var tumble=Basis(B.xyz(slide.orthogonal(),0).normalized(),-5.0*drop)
+		var pos=B.xyz(a.wig_pos+slide*(glide*(1.4-.4*glide)+drop*.667),lying.y-6.0*drop*drop)
 		wig.global_transform=Transform3D((tumble*orient).scaled(size),pos)
 		return
 	var pos=lying
@@ -1025,6 +1031,26 @@ func fly_crumbs(dt):
 # A super hook knocks an upper tooth out: it spins out of the mouth and bounces on the canvas.
 # Push the skin just above the mouth forward: the upper lip is part of the body, no seam.
 static var lip_meshes={}
+# Raise the cucumber's actual skin around the dry stem. Stagger the bumps on
+# the existing latitude rings, preserving the rind UVs and the centre socket.
+static func pickle_crown(verts:PackedVector3Array,norms:PackedVector3Array):
+	var bumps=[]
+	for band in [[5,.152,1.594],[9,.298,1.568],[12,.404,1.532]]:
+		for j in band[0]:
+			var a=TAU*j/band[0]+band[1]*9+.078*sin(7*j+band[0])
+			bumps.append(Vector3(cos(a)*band[1],band[2],sin(a)*band[1]))
+	for i in verts.size():
+		var v=verts[i]
+		if v.y<1.46: continue
+		for p in bumps:
+			var delta=v-p
+			var t=delta.length_squared()/.0081
+			if t>=1: continue
+			var height=.034+.008*sin(41*p.x+67*p.z)
+			var n=norms[i]
+			verts[i]+=n*height*pow(1.0-t,3)
+			norms[i]=(n+delta.slide(n)*(6.0*height*pow(1.0-t,2)/.0081)).normalized()
+
 func swell_upper_lip(skin:MeshInstance3D,mouth:Node3D,root:Node3D):
 	var to_skin=rel_xform(skin,root).affine_inverse()*rel_xform(mouth,root)
 	# Centred on the mouth: the mouth slit cuts the swell lengthwise into upper and lower lip.
@@ -1053,6 +1079,7 @@ func swell_upper_lip(skin:MeshInstance3D,mouth:Node3D,root:Node3D):
 			for _round in 2: arr=refine_near(arr,c,ax,ay,wx*1.25,wy*1.25)
 			var verts:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
 			var norms:PackedVector3Array=arr[Mesh.ARRAY_NORMAL]
+			if bodies.size()>1 and root==bodies[1]: pickle_crown(verts,norms)
 			for i in verts.size():
 				var d=verts[i]-c
 				var u=d.dot(ax)/wx
