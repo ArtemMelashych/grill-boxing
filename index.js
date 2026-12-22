@@ -143,7 +143,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			loaded: 0,
 			done: false,
 		};
-		const revisions={"index.pck":"f82e955ec16e8555","index.wasm":"ff9a6dd128625680","index.audio.worklet.js":"5b476a9c9ce642c0","index.audio.position.worklet.js":"9563a71ccf01e408"};
+		const revisions={"index.pck":"7248d9f1c5ae6e1e","index.wasm":"ff9a6dd128625680","index.audio.worklet.js":"5b476a9c9ce642c0","index.audio.position.worklet.js":"9563a71ccf01e408"};
 		return fetch(revisions[file]?file+'?v='+revisions[file]:file).then(function (response) {
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
