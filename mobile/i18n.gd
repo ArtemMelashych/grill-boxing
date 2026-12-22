@@ -35,7 +35,7 @@ const EXACT := {
 const PHRASES := {
 	"КУКУРУЗИНА": "CORN", "Собери все звёзды": "Earn all stars", "ПОВЕРНУТЬ": "ROTATE", "СУПЕРТЯЖ": "SUPER HEAVY", "ЗОЛОТОЙ ПОЧАТОК": "GOLDEN COB", "Золотой початок": "Golden Cob",
 	"ЗАКРЫТ": "LOCKED", "Открывается в карьере": "Unlock in Career", "победой над": "by beating",
-	"КАРЬЕРА": "CAREER", " из 6 соперников": " of 6 rivals", "БЫСТРЫЙ БОЙ": "QUICK FIGHT",
+	"Звёзды": "Stars", "КАРЬЕРА": "CAREER", " из 6 соперников": " of 6 rivals", "БЫСТРЫЙ БОЙ": "QUICK FIGHT",
 	"Любой боец, любой бот": "Pick a fighter and a bot", "С другом по коду": "Play with a room code",
 	"Победа": "Victory", "Нокаутом": "By knockout", "Без нокдауна": "Stay on your feet",
 	" монет": " coins", "всего ": "total ", "ТВОЙ БОЕЦ": "YOUR FIGHTER", "ПРОЙДЕН": "CLEARED",

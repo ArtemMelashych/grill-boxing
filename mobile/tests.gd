@@ -959,6 +959,7 @@ func career_tests():
 	cr.finish(g)
 	check(cr.newly_open==4 and cr.fighter_open(4) and cr.total()==18,"corn joins on last star in rematch")
 	check(g.roster[4].power>g.roster[3].power and g.roster[4].stamina>g.roster[3].stamina,"corn outclasses shawarma")
+	check(is_equal_approx(g.roster[4].super_hook_damage(),22.0) and is_equal_approx(g.roster[3].super_hook_damage(),20.0),"super hook damage matches the fighter cards")
 	g.online=true
 	cr.scored=false
 	cr.finish(g,1)

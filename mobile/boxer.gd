@@ -1433,8 +1433,7 @@ func resolve(b,c,now,emit):
 		if charged:
 			# Super hook: a fixed blow by the fighter's strength, 20 for shawarma, 22 for corn
 			# down to half of that for the weakest (.82).
-			power=lerpf(10.0,20.0,sat((profile.power-.82)/.48))
-			if profile.model_index==4: power*=1.1
+			power=profile.super_hook_damage()
 			if charged_forward: power*=1.25
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
 		if hard and fatigue>=50.0:

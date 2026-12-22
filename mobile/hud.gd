@@ -222,7 +222,7 @@ func draw_select():
 			var fill=clampf((stats[j][1]-.6)/.75,.05,1.0)
 			panel(Rect2(bar.position,Vector2(bar.size.x*fill,bar.size.y)),GOLD if fill>.75 else col,5)
 			rtxt("%d"%roundi(stats[j][1]*100),right,sy,roundi(19*s))
-		var damage=lerpf(10.0,20.0,clampf((prof.power-.82)/.48,0,1))
+		var damage=prof.super_hook_damage()
 		var sig=Rect2(pad_x,y+382*s,right-pad_x,66*s)
 		panel(sig,Color("1a2240"),14,Color(GOLD,.5),1)
 		ltxt("СУПЕР-ХУК",sig.position.x+18*s,sig.position.y+21*s,roundi(19*s),GOLD)
@@ -679,7 +679,7 @@ func draw_mode():
 	bw=minf(230.0,(w-36.0-gap*2.0)/3.0)
 	var step=bw+gap
 	end_pop()
-	var modes=[["career","КАРЬЕРА",RED,MILK,"%d из 6 соперников · ★ %d"%[app.career.stars.filter(func(m): return m&1!=0).size(),app.career.total()]],
+	var modes=[["career","КАРЬЕРА",RED,MILK,"%d из 6 соперников · Звёзды %d"%[app.career.stars.filter(func(m): return m&1!=0).size(),app.career.total()]],
 		["mode_single","БЫСТРЫЙ БОЙ",GOLD,INK,"Любой боец, любой бот"],["mode_online","ИГРА ПО СЕТИ",BLUE,MILK,"С другом по коду"]]
 	for j in 3:
 		slide(.1+j*.07,26)
@@ -761,7 +761,7 @@ func draw_career():
 	panel(Rect2(left,top,w,h),Color("0d1228f2"),24,Color("f5cb7266"),2)
 	# Header: title in the middle, stars and coins as pills in the corners.
 	txt("КАРЬЕРА",x,top+36*sc,roundi(34*sc),GOLD,true,roundi(4*sc))
-	pill("★ %d / 18"%cr.total(),left+pad,top+36*sc,sc,false)
+	pill("Звёзды %d / 18"%cr.total(),left+pad,top+36*sc,sc,false)
 	pill("%d монет"%cr.coins,left+w-pad,top+36*sc,sc,true)
 	# Your fighter between two arrows.
 	var fy=top+92*sc

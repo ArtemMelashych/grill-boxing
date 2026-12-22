@@ -8,6 +8,11 @@ const SIGNATURES=[
 	{"title":"Вертел","hands":[0,1,2]},
 	{"title":"Золотой початок","hands":[0,2,1]}]
 
+# Shared by combat and the fighter card. A guarded hit uses its own reduced damage.
+func super_hook_damage() -> float:
+	var base=lerpf(10.0,20.0,clampf((power-.82)/.48,0.0,1.0))
+	return base*1.1 if model_index==4 else base
+
 func signature():
 	return SIGNATURES[clampi(model_index,0,SIGNATURES.size()-1)]
 
