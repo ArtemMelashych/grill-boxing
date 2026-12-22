@@ -46,7 +46,7 @@ public final class GameUpdates {
             version = obj.getString("version");
             hash = obj.getString("sha256");
             bytes = obj.getLong("size");
-            notes = obj.getString("notes");
+            notes = RU ? obj.getString("notes") : obj.optString("notes_en",obj.getString("notes"));
             if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") || !hash.matches("[0-9a-f]{64}")
                     || bytes <= 0 || bytes > 512L*1024*1024 || notes.length()>800 || minimum<1 || code<1)
                 throw new IOException("Invalid release");
@@ -125,7 +125,8 @@ public final class GameUpdates {
                         mandatory=release.minimum>protocol;
                         offer();
                     } else {
-                        if (show) info(t("Установлена последняя версия ","You have the latest version ")+installed.versionName);
+                        if (show) info(t("Установлена последняя версия ","You have the latest version ")+installed.versionName
+                            +(release.code==installed.versionCode ? "\n\n"+release.notes : ""));
                     }
                 });
             } catch (Exception ex) {

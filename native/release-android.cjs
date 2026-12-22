@@ -2,10 +2,14 @@
 // node native/release-android.cjs path/to/GrillBoxing-Android.apk "Release notes" [--publish]
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
-const [apk,notes,flag]=process.argv.slice(2);
+const [apk,input,flag]=process.argv.slice(2);
 const repo='ArtemMelashych/grill-boxing';
 const git=(args,options={})=>execFileSync('git',['-c','safe.directory='+process.cwd().replaceAll('\\','/'),...args],{encoding:'utf8',...options}).trim();
 async function run(){
+  const changes=input==='--changes' ? require('./changes.json') : null;
+  const format=(title,lines)=>title+'\n'+lines.map(line=>'• '+line).join('\n');
+  const notes=changes ? format('Что нового',changes.ru) : input;
+  const notes_en=changes ? format("What's new",changes.en) : undefined;
   if(!notes || notes.length>800 || path.basename(apk)!=='GrillBoxing-Android.apk') throw Error('Missing APK or release notes');
   const dir=path.dirname(apk);
   const preset=fs.readFileSync('mobile/export_presets.cfg','utf8');
@@ -15,7 +19,8 @@ async function run(){
   const tag='android-v'+version;
   const bytes=fs.readFileSync(apk);
   const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
-  const manifest=JSON.stringify({version,code,minProtocol,size:bytes.length,sha256,notes},null,2)+'\n';
+  if(changes && (version!==changes.version || notes_en.length>800 || !changes.ru.length || changes.ru.length!==changes.en.length)) throw Error('Check release notes for '+version);
+  const manifest=JSON.stringify({version,code,minProtocol,size:bytes.length,sha256,notes,notes_en},null,2)+'\n';
   fs.writeFileSync(path.join(dir,'android.json'),manifest);
   console.log(manifest);
   if(flag!=='--publish') return;

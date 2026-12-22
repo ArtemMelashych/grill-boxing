@@ -268,12 +268,19 @@ func online_budget(online,phase,dt):
 	var before=budget_level
 	if slow_windows>=2 and budget_level<2:
 		budget_level+=1
-	elif stable_windows>=15 and budget_level>0 and phase=="count":
+	elif stable_windows>=10 and budget_level>0 and (phase=="count" or phone):
 		budget_level-=1
 	if before!=budget_level:
 		slow_windows=0
 		stable_windows=0
-		quality(low)
+		# A scale change must not rebuild the light atlas or reset materials.
+		if phone:
+			if before==2 or budget_level==2:
+				for d in dolls: d.shadow_casters(not low and budget_level<2,true)
+			refresh_crowd()
+			resize()
+		else:
+			quality(low)
 
 func quality(enabled):
 	low=enabled
@@ -282,7 +289,7 @@ func quality(enabled):
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
 	key.shadow_enabled=not covered_lobby
 	key.shadow_blur=1.4 if low or phone else 1.85
-	key.shadow_opacity=1.0 if low else .91
+	key.shadow_opacity=.76 if phone else (.90 if low else .86)
 	# Desktops: 2x MSAA (4x cost too much). Phones: none (it doubled their frame time).
 	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low or phone or budget_level>=2 else Viewport.MSAA_2X
 	# Avoid a negative texture LOD bias on small moving patterns at reduced render scales.
@@ -306,13 +313,18 @@ func set_covered_lobby(covered:bool):
 
 func refresh_crowd():
 	for i in crowd.size():
-		crowd[i].node.visible=not covered_lobby and ((not low and budget_level<2 and not phone) or i%2==0)
+		crowd[i].node.visible=fan_enabled(i)
 	last_fans=-1.0
+
+func fan_enabled(i:int)->bool:
+	if covered_lobby: return false
+	if phone: return i%(4 if budget_level==2 else 2)==0
+	return (not low and budget_level<2) or i%2==0
 
 func resize():
 	var size=DisplayServer.window_get_size()
 	var bg=camera.get_node("Backdrop")
-	var height=90*tan(deg_to_rad(camera.fov)*.5)
+	var height=90.2*tan(deg_to_rad(33.)*.5)
 	var ratio=bg.material_override.albedo_texture.get_size().aspect()
 	var w=maxf(height*ratio,height*maxi(1,size.x)/maxi(1,size.y))
 	bg.mesh.size=Vector2(w,w/ratio)
@@ -331,7 +343,7 @@ func resize():
 
 static func mobile_size(size:Vector2i,economy:bool,level:int)->Vector2i:
 	var pixels=maxf(1,size.x*size.y)
-	var budget=(440000. if economy else 744000.)*[1.,.79,.62][level]
+	var budget=(440000. if economy else 744000.)*[1.,.87,.71][level]
 	var limit=([1.,.92,.84] if economy else [1.22,1.08,.96])[level]
 	var scale=minf(limit,sqrt(budget/pixels))
 	return Vector2i((Vector2(size)*scale).round()).maxi(2)
@@ -829,7 +841,10 @@ func update(game,dt,sound):
 	# In the photo frame the canvas reaches the bottom edge closer in: cut nearer (still past the front ropes).
 	camera.near=4.48-.52*shop_far if shop_preview else .45
 	# The photo frame takes in a little more (wider, not further: the near cut would show under the ring).
-	camera.fov=33.0+7.0*shop_far
+	var field=33.0+7.0*shop_far
+	if not is_equal_approx(camera.fov,field):
+		camera.fov=field
+		camera.get_node("Backdrop").scale=Vector3.ONE*tan(deg_to_rad(field)*.5)/tan(deg_to_rad(33.)*.5)
 	if shop_preview:
 		var yaw=.53-shop_angle
 		var lift=.065+shop_pitch
@@ -838,6 +853,9 @@ func update(game,dt,sound):
 		var dist=6.18
 		# Looking down, aim nearer the head so the top of it stays in the middle of the frame.
 		var aim=Vector3(0,1.44-.22*shop_far+.45*sin(maxf(shop_pitch,0.)),0)+right*dist*tan(deg_to_rad(camera.fov)*.5)*aspect*(1.-2.*shop_center)
+		# Give an extended jab a little more room inside the portrait crop.
+		if shop_far>0. and game.photo_pose==1:
+			aim+=right*clampf((a.fists[0]-aim).dot(right)*.15,-.22,.22)*shop_far
 		camera.position=aim+orbit*dist
 		camera.look_at(aim)
 	outside.visible=down.over
@@ -871,10 +889,20 @@ func update(game,dt,sound):
 			mm.set_instance_transform(i,Transform3D(basis,q.pos))
 	if warm_left>0:
 		warm_up()
-	var update_fans=now-last_fans>=(.065 if low or budget_level else .029)
+	var update_fans=last_fans<0 or (not covered_lobby and now-last_fans>=(.065 if low or budget_level else .029))
+	# MultiMeshes have a shared bounding box. Cull whole spectators before
+	# uploading transforms, including the rows behind the moving shop camera.
+	var planes=camera.get_frustum() if phone and update_fans and not covered_lobby else []
 	for i in crowd.size():
 		if not update_fans: break
 		var c=crowd[i]
+		if not planes.is_empty() and fan_enabled(i):
+			var seen=true
+			for plane in planes:
+				if plane.distance_to(c.base)>2.6:
+					seen=false
+					break
+			c.node.visible=seen
 		if not c.node.visible: continue
 		var rally=B.sat(1.35-now+game.pair[int(i>=10)].last_hit)
 		var u=now*(5+i%5)+i*4.52

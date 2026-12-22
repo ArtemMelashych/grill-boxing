@@ -20,7 +20,7 @@ var busy=false
 var who=""      # fighter's name, big
 var line=""     # under it: his role, or what he wears
 
-func _ready():
+func prepare_camera():
 	view=SubViewport.new()
 	view.size=SIZE
 	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -42,6 +42,7 @@ static func frame(screen:Vector2) -> Rect2:
 # Renders one frame through a copy of source (same height of view, so the middle of the screen).
 func shoot(source:Camera3D):
 	busy=true
+	prepare_camera()
 	view.world_3d=source.get_world_3d()
 	lens.keep_aspect=source.keep_aspect
 	lens.fov=source.fov
@@ -56,6 +57,11 @@ func shoot(source:Camera3D):
 	view.render_target_update_mode=SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	image=view.get_texture().get_image()
+	# Don't retain a 1080 x 1350 multisampled target throughout the next fight.
+	view.queue_free()
+	view=null
+	lens=null
+	label=null
 	image.convert(Image.FORMAT_RGB8)
 	texture=ImageTexture.create_from_image(image)
 	busy=false

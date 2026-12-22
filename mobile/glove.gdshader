@@ -1,4 +1,7 @@
 shader_type spatial;
+// Keep the cast shadow on the canvas. A coarse shadow proxy intersecting
+// the moving thumb must not darken the leather itself.
+render_mode shadows_disabled, diffuse_lambert_wrap;
 uniform sampler2D skin : source_color, filter_linear_mipmap;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float handed = 1.0;
@@ -32,13 +35,13 @@ void fragment() {
 	float seam = abs(p.y + 0.034 + 0.025*p.z + thumb*0.065);
 	float edge = (1.0-smoothstep(0.001,0.006,seam))*smoothstep(0.09,0.15,abs(p.x))*(1.0-cuff);
 	float wrist = 1.0-smoothstep(0.001,0.009,abs(p.z+0.139));
-	float shade = 0.18*palm + 0.17*cuff + 0.34*root + 0.22*fold*palm + 0.12*fingers;
+	float shade = min(.38, .11*palm + .10*cuff + .17*root + .10*fold*palm + .07*fingers);
 	float zwidth = fwidth(p.z)*58.;
 	float spacing = mix(smoothstep(.15,.27,abs(fract(p.z*58.)-.21)),.58,smoothstep(.16,.68,zwidth));
 	float width = max(.003, fwidth(seam));
 	float stitch = (1.-smoothstep(.0,width,abs(seam-.009))) * (.003/width) * spacing * smoothstep(.135,.17,abs(p.x));
-	ALBEDO = base * (1.0-shade) * (1.0-0.46*edge-0.32*wrist) + vec3(0.14)*stitch;
-	EMISSION = base * (0.055 + 0.045*thumb);
+	ALBEDO = base * (1.0-shade) * (1.0-.28*edge-.22*wrist) + vec3(0.11)*stitch;
+	EMISSION = base * (.09 + .025*thumb);
 	ROUGHNESS = clamp(0.39 + 0.15*palm + 0.1*cuff - 0.17*max(base.r,base.b),0.29,0.62);
 	SPECULAR = 0.48;
 }

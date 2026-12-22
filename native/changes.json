@@ -1,0 +1,17 @@
+{
+  "version": "0.2.17",
+  "ru": [
+    "Убрали тёмные пятна на боксёрских перчатках и смягчили тени на ринге.",
+    "Сделали изображение чётче на телефонах с высоким разрешением.",
+    "Уменьшили нагрузку во время боя. После снимка камера освобождает память.",
+    "Убрали чёрную полосу сверху на фото бойца.",
+    "Список изменений можно перечитать через проверку обновлений."
+  ],
+  "en": [
+    "Removed dark patches on boxing gloves and softened ring shadows.",
+    "Sharpened the picture on high-resolution phones.",
+    "Reduced rendering work during fights and freed camera memory after taking a photo.",
+    "Fixed a black bar at the top of fighter portraits.",
+    "Check for updates to read these changes again."
+  ]
+}
