@@ -10,7 +10,7 @@ signal selection_received(slot: int, fighter_index: int, ready: bool)
 signal pause_changed(paused: bool, seconds: float)
 
 const RELAY = "wss://grill-boxing-rooms.artemmelashych-bf5.workers.dev"
-const PROTOCOL=4  # Checkpoints include low guard, lunge and recovery states.
+const PROTOCOL=5  # Idle life layer (weave moves the head) and softer acceleration change the simulation.
 var starting=false
 var compatible=false
 var last_input := {}

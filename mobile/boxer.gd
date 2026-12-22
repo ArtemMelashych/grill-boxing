@@ -73,6 +73,7 @@ var fall_length = .68
 var support = 0
 var rock_turn = 0.0
 var exhaustion=0.0
+var live=0.0   # 0..1 how much of the idle life layer shows (bounce, weave, pawing): only when he is free
 var evade=0.0      # 0..1, how far he is slipping or ducking an incoming punch behind the guard
 var low_attack=false   # this punch goes to the body (thrown with the down arrow held)
 var queued_low=false
@@ -653,7 +654,7 @@ func advance(b,input,now,emit):
 	var desired=move.limit_length()*(0.0 if stun or spin_active or rope_drive_timer>0.0 else speed)
 	var braking=desired.dot(vel)<0 or desired.length_squared()<vel.length_squared()
 	leg_drive=move_toward(leg_drive,1.0 if desired and not braking else 0.0,DT*(10 if braking else 7))
-	var accel=20.0 if braking else lerpf(10,20,curve(leg_drive))
+	var accel=15.0 if braking else lerpf(7.5,16,curve(leg_drive))   # softer starts and stops
 	# In the ropes only the ropes act on him; leg braking would cancel their spring.
 	if rope_spring<0.0: vel=vel.move_toward(desired,accel*DT*(.31 if stun else 1.0)*planted)
 	if clinch_t>=0 and clinch_t<.16:
@@ -912,7 +913,17 @@ func showcase(clock):
 		var stride=(.33 if j else -.33)+(.09 if j else -.105)*step
 		feet[j]=xyz(pos+dir*stride+dir.orthogonal()*(.2 if j else -.2),.052*sin(PI*step) if j else 0.0)
 
+# Smooth irregular wobble in -1..1: three incommensurate sines, so nothing repeats like a metronome.
+static func wobble(t:float) -> float:
+	return (sin(t)+.55*sin(2.31*t+1.7)+.3*sin(3.73*t+.4))/1.85
+
 func pose(now,target_height):
+	# The life layer: light on his toes, weaving, shoulders rolling, the lead glove pawing out.
+	var at_ease=attack<0 and stun<=0 and stagger<=0 and lost<=0 and hang<=0 and not floored and hp>0 and charge_w<.05 and sick<=0 and reel<=0 and defeat<=0 and victory<=0 and groin<=0 and rock_left<=0 and touch_w<=0 and shove_t<=0
+	live=move_toward(live,1.0 if at_ease else 0.0,DT*(2.5 if at_ease else 9.0))
+	var calm=curve(live)
+	var pep=.55+.45*sat(energy/65.0)   # tired: slower and smaller
+	var seed=id*7.3
 	if attack>=0 and foul_aim: target_height=aim_belt   # straight at the belt plate
 	elif attack>=0 and low_attack: target_height-=low_drop
 	var h=maxi(0,attack)
@@ -942,10 +953,12 @@ func pose(now,target_height):
 		else: swing_through=0.0
 		ext=pow(progress,1.35)*follow
 		wind=0
-	var flex=.027*sin(now*5+id*2)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
+	# A slow, soft rise and fall on the toes (a smooth wave, no hard bounce off the floor).
+	var hop=sin(now*(3.4+.35*wobble(now*.23+seed))*pep)
+	var flex=.008*sin(now*2.6+id*2)+calm*pep*.011*hop*(1-.6*gait)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
 	var ribs=curve(low_guard)*curve(guard)
 	var dodge=curve(guard)*.322*(1.0-ribs)
-	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge
+	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge+calm*.024*wobble(now*.62+seed+2.0)
 	if lunging and attack==1:
 		var thrust=curve(u/.245)*(1-curve((u-.34)/.32))
 		bend+=.235*thrust
@@ -986,6 +999,7 @@ func pose(now,target_height):
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
 	rock_turn=unsteady*sin(17*u_rock)*.23
 	if reel>0: rock_turn+=reel*.36*sin(now*2.6+id*2.2-.6)   # swaying from side to side, slowly
+	rock_turn+=calm*.06*wobble(now*.48+seed+4.0)   # shoulders rolling
 	if exhaustion>0:
 		var sway=exhaustion*(1-guard)*(1-.85*ext)*(1-charge_w)
 		var phase=now*3.35+id*2.2
@@ -1004,7 +1018,9 @@ func pose(now,target_height):
 		bend-=.115*windup
 		y-=.065*windup
 	keep_inside_ropes()
-	var shift=Vector2(sin(slip.x),sin(slip.y))
+	# Weaving: the head and chest drift off the line from side to side, never quite in rhythm.
+	var weave=dir.orthogonal()*calm*pep*.045*wobble(now*.74+seed+1.0)
+	var shift=Vector2(sin(slip.x),sin(slip.y))+weave
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
 	head=xyz(pos+dir*bend+shift*1.16,profile.head_height*profile.stature+flex-.41*bend*bend-sink)
 	torso=xyz(pos+dir*bend*.52+shift*.55,profile.torso_height*profile.stature-.75*sink)
@@ -1012,8 +1028,12 @@ func pose(now,target_height):
 		var s=2*i-1
 		var punching=attack>=0 and mini(1,h)==i
 		var front=.555-.14*s*(1-guard)+.025*guard-dodge*.81-(wind*.149 if punching else 0.0)-lean*.69
-		var side=s*(.418-.224*guard)+.038*sin(now*4+id)
-		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.024*cos(now*7+i)+profile.head_height-1.97
+		# Gloves circle a little, each its own way; now and then the lead one paws out.
+		var circle=now*(1.5+.25*i)+seed+i*1.9
+		var paw=pow(maxf(0.0,sin(now*1.05+seed)),4)*smoothstep(0.0,.4,wobble(now*.27+seed+3.0)) if i==0 else 0.0
+		front+=calm*(.018*sin(circle)+.08*paw)
+		var side=s*(.418-.224*guard)+.008*sin(now*2.2+id)+calm*.02*cos(circle)
+		var height=1.54*profile.stature-.121*s*(1-guard)+flex+.51*guard+.006*cos(now*3.1+i)+calm*(.018*sin(circle*1.3)-.022*paw)+profile.head_height-1.97
 		if ribs>0:
 			front=lerpf(front,.59,ribs)
 			side=lerpf(side,s*.206,ribs)

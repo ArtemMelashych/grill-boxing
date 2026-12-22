@@ -35,6 +35,7 @@ var followed=false
 var charging=false
 var charge_ticks=0
 var super_ready=-1.0
+var feint_shown=0.0
 
 func reset(difficulty,seed_value):
 	level=clampi(difficulty,0,2)
@@ -160,6 +161,11 @@ func sample(game):
 			movement=axis+across*(.16*level if dist>2.7 else .03)
 		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=Boxer.COST[1]+4 and rng.randf()<.84:
 			movement=across+axis*.38
+		elif me.attack<0 and cooldown<=0 and level>0 and dist<2.3 and game.now>feint_shown and rng.randf()<.16:
+			# A feint: a sharp half step in with the shoulders, no punch; then the real thing.
+			feint_shown=game.now+rng.randf_range(2.0,4.0)
+			movement=axis*.65
+			decision=minf(decision,.16)
 		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level] and not (game.now>=super_ready and me.energy<reserve):
 			# (When a super hook is due, he holds his punches a moment to save the stamina for it.)
 			var close=dist<1.73
@@ -179,6 +185,9 @@ func sample(game):
 			blocking=dist<1.97 and rng.randf()<DEFEND[level]*.65
 		if blocking and dist<1.55 and me.energy>20 and rng.randf()<SHOVE[level]: tap=axis
 		elif me.energy<18 and dist<1.6 and level>0 and rng.randf()<.25: tap=-axis
+		if movement==Vector2.ZERO and not blocking:
+			# Never planted: a little drift in and out and round him while he waits.
+			movement=(across*.6*sin(game.now*.7+me.id)+axis*.45*sin(game.now*1.1))*.28
 		if edge and movement.dot(me.pos)>0: movement=across
 		movement=movement.limit_length()*PACE[level]
 	# After one low blow he stays off the body for the rest of the bout: never a second foul, on any level.
