@@ -14,6 +14,7 @@ const START = [.064,.162,.176]
 const LAND = [.205,.352,.324]
 const END = [.427,.674,.729]
 const REACH = [1.51,1.389,1.115]
+const SUPER_POWER=.9   # power needed for the charged super hook
 const CHARGE_MIN = 50.0
 const COST = [8,13,16]
 # Base damage of a clean jab, hook and uppercut: a fight takes a dozen or more clean shots.
@@ -36,7 +37,7 @@ var rope_push=[0.0,0.0,0.0,0.0]
 var rope_at=[0.0,0.0,0.0,0.0]
 
 func relative_mass():
-	return [1.0,.88,1.08,1.19][clampi(profile.model_index,0,3)]
+	return [1.0,.88,1.08,1.19,1.23][clampi(profile.model_index,0,4)]
 
 # Head and both heels share the shoulder impact tick. Only their rebound speeds differ.
 func rebound_height(speed):
@@ -98,6 +99,20 @@ var spread := 0.0   # 0..1 feet planted wide (bracing himself)
 var face_to := Vector2.ZERO   # when set, he turns to face this way instead of the opponent
 var rope_hand := -1  # the glove propped on a rope while he is sick
 var rope_rest := Vector3.ZERO
+# The whirl finisher (forward + left, left, right): the striker holds the dazed man with his
+# left, winds the right glove round and round, and swings it into him; he flies into the ropes,
+# slides down to sit, shakes his head and climbs back up the ropes.
+var whirl_grab := 0.0
+var whirl_hand := 1       # the arm that winds (the one toward the camera); the other holds
+var whirl_hold := Vector3.ZERO
+var whirl_wind := 0.0
+var whirl_angle := 0.0
+var whirl_strike := 0.0
+var whirl_aim := Vector3.ZERO
+var sit := 0.0             # 0..1 slid down the ropes onto the canvas, legs out
+var sit_n := Vector2.ZERO  # outward normal of the ropes at his back
+var head_shake := 0.0
+var climb := 0.0           # 0..1 pulling himself up by the ropes
 var reel := 0.0   # 0..1 reeling back first: swaying side to side, knees buckling
 var retch := 0.0
 var wipe := 0.0
@@ -159,6 +174,8 @@ func energy_limit() -> float:
 	return clampf(50.0+hp,51.0,100.0)
 var damage := [0.0,0.0]
 var received := 0
+# Cumulative clean impacts per hand, retained between rounds but not rematches.
+var wrap_hits := [0,0]
 var wig_lost := false
 # The knocked-off wig on the canvas (ring x,z): fighters and the referee shove it about,
 # past the ropes it drops off the ring, and the pickle picks it up when he walks into it.
@@ -325,6 +342,7 @@ func _init(index,data,old=null):
 		hp=minf(100,old.hp+24)
 		damage=old.damage.duplicate()
 		received=old.received
+		wrap_hits=old.wrap_hits.duplicate()
 		wig_lost=old.wig_lost
 		wig_gone=wig_lost   # the seconds cleared it off the canvas in the break
 		wins=old.wins
@@ -464,7 +482,14 @@ func advance(b,input,now,emit):
 		charge_broken=false
 		input.hand=-1
 	if input.hand>=0 and not released_charge:
-		queue_punch(input,now)
+		# Two lefts just landed and he is still in reach: forward + right starts the whirl.
+		var lefts=chain.size()>=2 and chain[-1]==0 and chain[-2]==0 and now-last_hit<CHAIN_GAP
+		var forward=Vector2(input.get("move",Vector2.ZERO)).dot(dir)>.55
+		if input.hand==1 and lefts and forward and b.hp>0 and not b.floored and pos.distance_to(b.pos)<2.2 and attack<0 and not charging_right:
+			chain=[]
+			emit.call("whirl",self,true)
+			input.hand=-1
+		else: queue_punch(input,now)
 	if lost>0:
 		# Disoriented: no punches, no guard, legs wander off where they like.
 		lost=maxf(0,lost-DT)
@@ -537,7 +562,8 @@ func advance(b,input,now,emit):
 	var wants_charge=bool(input.get("hold_right",false))
 	var began_hold=wants_charge and not held_right_last_tick
 	held_right_last_tick=wants_charge
-	if began_hold and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>CHARGE_MIN:
+	# The charged super hook needs power of 90 or more (trained up in the career).
+	if began_hold and profile.power>=SUPER_POWER-.005 and not charging_right and attack<0 and not blocking and stun==0 and broken==0 and not hanging and energy>CHARGE_MIN:
 		charging_right=true
 		charge_broken=false
 		charge_time=0.0
@@ -861,11 +887,12 @@ const ROUTINES=[
 	[[.36,.30],[.68,.30],[1.01,.47]],
 	[[.62,.26],[.89,.38],[1.28,.27]],
 	[[.87,.52],[1.42,.34],[1.81,.53]],
-	[[.36,.32],[.72,.46],[1.25,.57]]]
+	[[.36,.32],[.72,.46],[1.25,.57]],
+	[[.38,.28],[.72,.44],[1.24,.39]]]
 
 func showcase(clock):
 	demo_hand=-1
-	var k=clampi(profile.model_index,0,3)
+	var k=clampi(profile.model_index,0,4)
 	var beat=clock*TAU/SHOW_PERIOD
 	var ready=curve(clock/.3)*(1-curve((clock-SHOW_PERIOD+.38)/.38))
 	attack=-1
@@ -897,7 +924,7 @@ func showcase(clock):
 				step=curve(progress/hit)*(1-curve((progress-.54)/.46))
 				break
 		match k:
-			0: guard=.8*curve((clock-1.54)/.19)*(1-curve((clock-2.24)/.26))
+			0,4: guard=.8*curve((clock-1.54)/.19)*(1-curve((clock-2.24)/.26))
 			1:
 				var dodge=curve((clock-.19)/.23)*(1-curve((clock-.43)/.23))
 				slip=dir.orthogonal()*(.32*dodge-.17*sin(beat*3)*ready)
@@ -955,10 +982,10 @@ func pose(now,target_height):
 		wind=0
 	# A slow, soft rise and fall on the toes (a smooth wave, no hard bounce off the floor).
 	var hop=sin(now*(3.4+.35*wobble(now*.23+seed))*pep)
-	var flex=.008*sin(now*2.6+id*2)+calm*pep*.011*hop*(1-.6*gait)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
+	var flex=.008*sin(now*2.6+id*2)+calm*pep*.016*hop*(1-.6*gait)+.042*gait*cos(walk)-guard*.098-[.018,.053,.27][h]*wind+(.105*ext if h==2 else 0.0)-.24*maxf(feet[0].y,feet[1].y)
 	var ribs=curve(low_guard)*curve(guard)
 	var dodge=curve(guard)*.322*(1.0-ribs)
-	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge+calm*.024*wobble(now*.62+seed+2.0)
+	bend=.068+ext*(.228 if h else .148)-wind*.117-lean-dodge+calm*.045*wobble(now*.62+seed+2.0)+.035*gait*sin(walk*2.0+.4)
 	if lunging and attack==1:
 		var thrust=curve(u/.245)*(1-curve((u-.34)/.32))
 		bend+=.235*thrust
@@ -999,7 +1026,8 @@ func pose(now,target_height):
 	var unsteady=curve(u_rock/.13)*(1-curve((u_rock-.62)/.38))
 	rock_turn=unsteady*sin(17*u_rock)*.23
 	if reel>0: rock_turn+=reel*.36*sin(now*2.6+id*2.2-.6)   # swaying from side to side, slowly
-	rock_turn+=calm*.06*wobble(now*.48+seed+4.0)   # shoulders rolling
+	rock_turn+=calm*.1*wobble(now*.48+seed+4.0)   # shoulders rolling
+	rock_turn+=.075*gait*sin(walk+.3)   # shoulders swing with the steps
 	if exhaustion>0:
 		var sway=exhaustion*(1-guard)*(1-.85*ext)*(1-charge_w)
 		var phase=now*3.35+id*2.2
@@ -1019,7 +1047,7 @@ func pose(now,target_height):
 		y-=.065*windup
 	keep_inside_ropes()
 	# Weaving: the head and chest drift off the line from side to side, never quite in rhythm.
-	var weave=dir.orthogonal()*calm*pep*.045*wobble(now*.74+seed+1.0)
+	var weave=dir.orthogonal()*calm*pep*.07*wobble(now*.74+seed+1.0)
 	var shift=Vector2(sin(slip.x),sin(slip.y))+weave
 	var sink=1.16*(2-cos(slip.x)-cos(slip.y))
 	head=xyz(pos+dir*bend+shift*1.16,profile.head_height*profile.stature+flex-.41*bend*bend-sink)
@@ -1193,6 +1221,32 @@ func pose(now,target_height):
 		var shake=sin(now*17.0+id)*.055*hang_w
 		head+=xyz(rope_n*.27*hang_w+rope_n.orthogonal()*shake,-.17*hang_w+.035*sin(now*8.0)*hang_w)
 		for i in 2: fists[i]=fists[i].lerp(xyz(rope_grip(2*i-1),RIG_HEIGHT+.05),curve(hang_w))
+	if whirl_grab>0: fists[1-whirl_hand]=fists[1-whirl_hand].lerp(whirl_hold,curve(whirl_grab))
+	if whirl_wind>0:
+		# A windmill on the straight arm: the glove swings round the shoulder at full arm's length
+		# (shoulder to glove 1.2 m keeps the doll's arm straight), in an upright circle turned a
+		# little outward so it passes beside the man he holds.
+		var arm_side=-dir.orthogonal() if whirl_hand==1 else dir.orthogonal()
+		var shoulder=xyz(pos+arm_side*.418,y+.56)
+		var ahead=dir*cos(.42)+arm_side*sin(.42)
+		var g=shoulder+(xyz(ahead,0)*cos(whirl_angle)+Vector3.UP*sin(whirl_angle))*1.18
+		g.y=maxf(g.y,profile.glove_radius+.08)
+		fists[whirl_hand]=fists[whirl_hand].lerp(g,curve(whirl_wind))
+	if sit>0:
+		# Arms hanging, the gloves lying on his outstretched legs.
+		var k=curve(sit)
+		var across=sit_n.orthogonal()
+		for i in 2: fists[i]=fists[i].lerp(xyz(pos-sit_n*.66+across*(2*i-1)*.4,.27+.015*sin(now*1.3+i)),k)
+	if climb>0:
+		# Reaching back for the ropes either side and hauling himself up on them.
+		var hold=curve(climb/.12)*(1-curve((climb-.86)/.14))
+		var across=sit_n.orthogonal()
+		var ax=0 if absf(sit_n.x)>.5 else 1
+		var grip_h=lerpf(ROPE_LOW+ROPE_STEP,ROPE_LOW+2*ROPE_STEP,curve(climb))+ROPE_RADIUS+.2
+		for i in 2:
+			var p=pos+across*(2*i-1)*.55
+			p[ax]=ROPE[ax]*signf(sit_n[ax])-sit_n[ax]*.06
+			fists[i]=fists[i].lerp(xyz(p,grip_h),hold)
 	clamp_gloves_to_ropes()
 
 func clamp_gloves_to_ropes():
@@ -1337,7 +1391,7 @@ func resolve(b,c,now,emit):
 			vel-=dir*.68
 		emit.call("block",b,parry)
 	else:
-		# Lefts landing on him one after another, with no answer: six in a row and he is sick.
+		# Lefts landing on him one after another, with no answer: seven in a row and he is sick.
 		# Or two super hooks landed on him in a row.
 		jabbed=0
 		supered=0
@@ -1349,7 +1403,7 @@ func resolve(b,c,now,emit):
 			if h==0: b.jabbed=b.jabbed+1 if now-b.jabbed_at<1.6 else 1
 			else: b.jabbed=0
 		b.jabbed_at=now
-		if b.jabbed>=6 or b.supered>=2:
+		if b.jabbed>=7 or b.supered>=2:
 			b.jabbed=0
 			b.supered=0
 			emit.call("sick",b,true)
@@ -1377,9 +1431,10 @@ func resolve(b,c,now,emit):
 		power*=c.zone_scale*combat_rng.randf_range(.92,1.08)
 		power*=stamina_impact
 		if charged:
-			# Super hook: a fixed blow by the fighter's strength, 20 for the strongest (power 1.30)
+			# Super hook: a fixed blow by the fighter's strength, 20 for shawarma, 22 for corn
 			# down to half of that for the weakest (.82).
 			power=lerpf(10.0,20.0,sat((profile.power-.82)/.48))
+			if profile.model_index==4: power*=1.1
 			if charged_forward: power*=1.25
 		# Only a right hook or an uppercut can put a man down: the jab leaves him on 1 at worst.
 		if hard and fatigue>=50.0:
@@ -1411,6 +1466,7 @@ func resolve(b,c,now,emit):
 				b.super_times=[]
 				b.knock_down(dir,maxi(h,1),impulse,true)
 		b.received+=1
+		wrap_hits[mini(1,h)]+=2 if charged else 1
 		if charged and b.profile.model_index==1 and not b.wig_lost:
 			b.wig_lost=true
 			b.wig_gone=false

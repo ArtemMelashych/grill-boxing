@@ -5,10 +5,11 @@ const SIGNATURES=[
 	{"title":"Горячая тройка","hands":[0,0,1]},
 	{"title":"Хруст","hands":[0,1,0]},
 	{"title":"Тяжёлый пресс","hands":[1,0,1]},
-	{"title":"Вертел","hands":[0,1,2]}]
+	{"title":"Вертел","hands":[0,1,2]},
+	{"title":"Золотой початок","hands":[0,2,1]}]
 
 func signature():
-	return SIGNATURES[clampi(model_index,0,3)]
+	return SIGNATURES[clampi(model_index,0,SIGNATURES.size()-1)]
 
 @export var title := "Сосиска"
 @export var model_index := 0
@@ -34,25 +35,27 @@ func signature():
 @export var accessories: Dictionary = {}
 @export var model_scale := Vector3.ONE
 @export var facing_offset := 0.0
+@export var brawn := 0.0   # 0..1 trained: the arms fill out with muscle
 
 static func original(index):
 	var p = new()
-	p.title = ["Сосиска","Огурец","Кабачок","Шаурма"][index]
+	p.title = ["Сосиска","Огурец","Кабачок","Шаурма","Кукурузина"][index]
 	p.model_index = index
-	p.voice = ["sausage","pickle","squash","shawarma"][index]
-	p.voice_pitch = [1.64,1.84,1.49,1.3][index]
-	# Clear combat archetypes: balanced, fast, enduring, heavy hitter.
-	var speeds=[1.06,1.25,.91,.83]
-	var strengths=[1.0,.82,.96,1.30]
-	var stamina_values=[1.12,.93,1.26,.88]
-	var reaches=[1.0,.96,1.04,1.08]
+	p.voice = ["sausage","pickle","squash","shawarma","sausage"][index]
+	p.voice_pitch = [1.64,1.84,1.49,1.3,1.42][index]
+	# Clear combat archetypes: balanced, fast, enduring, heavy hitter, elite.
+	# The sausage starts out the weakest of all: he is the one you train up in the career.
+	var speeds=[.92,1.25,.91,.83,1.05]
+	var strengths=[.8,.82,.96,1.30,1.42]
+	var stamina_values=[.9,.93,1.26,.88,1.14]
+	var reaches=[1.0,.96,1.04,1.08,1.10]
 	p.speed=speeds[index]
 	p.mobility=p.speed
 	p.power=strengths[index]
 	p.stamina=stamina_values[index]
 	p.reach=reaches[index]
-	p.head_radius=[.397,.33,.36,.38][index]
-	p.torso_radius=[.40,.33,.42,.46][index]
-	p.torso_height=[1.02,1.06,1.04,1.12][index]
-	p.stature=[1.0,.97,1.02,1.07][index]
+	p.head_radius=[.397,.33,.36,.38,.38][index]
+	p.torso_radius=[.40,.33,.42,.46,.39][index]
+	p.torso_height=[1.02,1.06,1.04,1.12,1.03][index]
+	p.stature=[1.0,.97,1.02,1.07,1.0][index]
 	return p

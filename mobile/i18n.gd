@@ -33,6 +33,32 @@ const EXACT := {
 # Phrases, replaced inside longer text (names in a status line, numbers in a timer).
 # Longer phrases are tried first, so a phrase wins over the words it contains.
 const PHRASES := {
+	"КУКУРУЗИНА": "CORN", "Собери все звёзды": "Earn all stars", "ПОВЕРНУТЬ": "ROTATE", "СУПЕРТЯЖ": "SUPER HEAVY", "ЗОЛОТОЙ ПОЧАТОК": "GOLDEN COB", "Золотой початок": "Golden Cob",
+	"ЗАКРЫТ": "LOCKED", "Открывается в карьере": "Unlock in Career", "победой над": "by beating",
+	"КАРЬЕРА": "CAREER", " из 6 соперников": " of 6 rivals", "БЫСТРЫЙ БОЙ": "QUICK FIGHT",
+	"Любой боец, любой бот": "Pick a fighter and a bot", "С другом по коду": "Play with a room code",
+	"Победа": "Victory", "Нокаутом": "By knockout", "Без нокдауна": "Stay on your feet",
+	" монет": " coins", "всего ": "total ", "ТВОЙ БОЕЦ": "YOUR FIGHTER", "ПРОЙДЕН": "CLEARED",
+	"В БОЙ": "FIGHT", "Победи ": "Beat ", "МАГАЗИН": "SHOP", "ПРОКАЧКА": "TRAINING",
+	"ТЫ ЧЕМПИОН ГРИЛЬ-БОКСА!": "GRILL BOXING CHAMPION!", "СНЯТЬ": "REMOVE", "НАДЕТЬ": "EQUIP",
+	"ПРИМЕРИТЬ": "TRY ON", "КУПИТЬ": "BUY",
+	"Примеряй бесплатно. Купленное носишь в карьере, быстрых и онлайн-боях.": "Try on for free. Wear purchases in Career, Quick Fight and online.",
+	"БОЕЦ": "FIGHTER", "МАКС": "MAX", "ЛИСТАЙ ДАЛЬШЕ": "KEEP SWIPING", "УДАРЫ": "HITS", "РАУНДЫ": "ROUNDS",
+	"Деление качается по трети. Супер-удар (зажать П) открывается с силой 90.": "Three steps per bar. Unlock the super punch (hold R) at 90 power.",
+	"ОТКРЫТ НОВЫЙ БОЕЦ: ": "NEW FIGHTER: ", "Новые звёзды": "New stars", "К ЛЕСТНИЦЕ": "LADDER", "СЛЕДУЮЩИЙ": "NEXT",
+	"ТЮФЯК": "PUSHOVER", "Прячется за перчатками. Ищи, где открыт.": "Hides behind his gloves. Look for an opening.",
+	"ШУСТРИК": "SPEEDY", "Бегает по рингу и колет издали. Зажми в угол.": "Circles and jabs from range. Corner him.",
+	"БУЛЬДОГ": "BULLDOG", "Прёт вперёд без остановки. Встречай на входе.": "Always on the attack. Catch him coming in.",
+	"ТЯЖЕЛОВЕС": "HEAVYWEIGHT", "Медленный, но супер-хук сносит с ног.": "Slow, but his super hook floors you.",
+	"ХИТРЕЦ": "TRICKSTER", "Ждёт твоего промаха и сразу наказывает.": "Punishes every miss with a counter.",
+	"ЧЕМПИОН": "CHAMPION", "Читает твои любимые удары. Меняй тактику.": "Reads your favorite punches. Mix it up.",
+	"ВАЙФАРЕРЫ": "WAYFARERS", "АВИАТОРЫ": "AVIATORS", "КРУГЛЫЕ": "ROUND",
+	"ОЧКИ": "SHADES", "Тёмные очки. Соперник не видит, куда ты смотришь.": "Hide your eyes from your opponent.",
+	"ЩЕТИНА": "STUBBLE", "Трёхдневная небритость. Суровый вид.": "Three days without a shave.",
+	"ШАПКА-ПЕТУШОК": "SKI HAT", "Вязаная шапка «СПОРТ» с кисточкой. Шаурме не налезает.": "Knitted sports hat with a tassel. Does not fit Shawarma.",
+	"БОКСЁРСКИЕ БИНТЫ": "HAND WRAPS", "Вместо перчаток. Краснеют от точных ударов.": "Replace gloves. Turn red as punches land.",
+	"СТОП!": "STOP!", "Рефери осматривает бойца": "The ref checks the fighter", "КАРУСЕЛЬ!": "WHIRLWIND!",
+	"Рефери останавливает бой": "The ref stops the fight", "Бой продолжается": "The fight goes on",
 	# Fighters
 	"ГОРЧИЦА": "MUSTARD", "КЕТЧУП": "KETCHUP", "СОСИСКА": "SAUSAGE", "ОГУРЕЦ": "PICKLE",
 	"КАБАЧОК": "SQUASH", "ШАУРМА": "SHAWARMA",
@@ -122,7 +148,7 @@ static func t(text: String) -> String:
 		for phrase in ordered:
 			if out.find(phrase) >= 0: out = out.replace(phrase, PHRASES[phrase])
 		# Fighter names are shown in capitals but stored in title case.
-		for name in ["Сосиска", "Огурец", "Кабачок", "Шаурма"]:
+		for name in ["Сосиска", "Огурец", "Кабачок", "Шаурма", "Кукурузина"]:
 			if out.find(name) >= 0: out = out.replace(name, PHRASES[name.to_upper()].capitalize())
 	# Timers and stats make new strings every second: keep the cache small.
 	if cache.size() > 1500: cache.clear()

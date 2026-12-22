@@ -2,7 +2,10 @@ extends Node3D
 const Doll=preload("res://doll.gd")
 const B=preload("res://boxer.gd")
 var stage
-var ringside=preload("res://ringside.gd").new()
+var ringside=preload("res://apron.gd").new()
+var shop_preview=false
+var shop_center=.22
+var shop_angle=0.
 var referee
 var referee_motion
 var camera=Camera3D.new()
@@ -21,6 +24,7 @@ var low=false
 # roughly doubled the frame time and the wider shadow blur adds more. Desktops keep both.
 var phone=OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 var referee_enabled=true
+var covered_lobby=false
 var tv=0.0   # 0..1 pre-fight push-in
 var focus=Vector3(0,1.95,0)
 var pitch=.27
@@ -161,6 +165,7 @@ func _ready():
 		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
 		drops.append({pos=Vector3.ZERO,size=Vector3.ZERO,vel=Vector3.ZERO,life=0.0})
 	build_puke()
+	build_smoke()
 	quality(false)
 
 # Darken the canvas toward the corners so the centre reads as a pool of overhead light.
@@ -230,7 +235,7 @@ func online_budget(online,phase,dt):
 		slow_windows=0
 		stable_windows=0
 		return
-	if phase not in ["count","fight","down","foul","sick"] or dt>.18: return
+	if phase not in ["count","fight","down","foul","sick","whirl"] or dt>.18: return
 	budget_elapsed+=dt
 	budget_frames+=1
 	if budget_elapsed<.85: return
@@ -252,12 +257,15 @@ func online_budget(online,phase,dt):
 func quality(enabled):
 	low=enabled
 	# The atlas is global in Godot; resize it with the graphics preset and keep mobile economy low.
-	RenderingServer.directional_shadow_atlas_set_size(1024 if low or budget_level else 2048,true)
+	RenderingServer.directional_shadow_atlas_set_size(1024 if low or phone or budget_level else 2048,true)
 	# Both modes retain a short, soft body shadow; avoid broad, expensive shadow frusta.
-	key.shadow_enabled=true
+	key.shadow_enabled=not covered_lobby
 	key.shadow_blur=1.4 if low or phone else 1.85
 	key.shadow_opacity=1.0 if low else .91
+	# Desktops: 2x MSAA (4x cost too much). Phones: none (it doubled their frame time).
 	get_viewport().msaa_3d=Viewport.MSAA_DISABLED if low or phone or budget_level>=2 else Viewport.MSAA_2X
+	# Avoid a negative texture LOD bias on small moving patterns at reduced render scales.
+	get_viewport().texture_mipmap_bias=.42 if phone or low else .3
 	key.light_color=Color("ffe7ce") if not low else Color("fff1db")
 	key.light_energy=.82 if not low else .53
 	rim.light_color=Color("c7d9ff") if not low else Color("d4e4ff")
@@ -265,8 +273,20 @@ func quality(enabled):
 	world_env.ambient_light_color=Color("aab8d2") if not low else Color("c4b8a5")
 	world_env.ambient_light_energy=.29 if not low else .22
 	for d in dolls: d.shadow_casters(not low and budget_level<2)
-	for i in crowd.size(): crowd[i].node.visible=(not low and budget_level<2) or i%2==0
+	refresh_crowd()
 	resize()
+
+# Behind full-screen panels the stands texture already fills the background.
+func set_covered_lobby(covered:bool):
+	if covered==covered_lobby: return
+	covered_lobby=covered
+	key.shadow_enabled=not covered
+	refresh_crowd()
+
+func refresh_crowd():
+	for i in crowd.size():
+		crowd[i].node.visible=not covered_lobby and ((not low and budget_level<2 and not phone) or i%2==0)
+	last_fans=-1.0
 
 func resize():
 	var size=DisplayServer.window_get_size()
@@ -279,10 +299,13 @@ func resize():
 	# A slight bilinear upscale softens the 3D image without filtering the HUD.
 	# Artem wants the picture a little soft: never above 85 %, and 15 % under the pixel budget.
 	var scale_limit=(.9 if low else .85)*[1.0,.90,.80][budget_level]
-	get_viewport().scaling_3d_scale=clampf(.85*sqrt((570000.0 if low else 1320000.0)*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
+	var pixel_budget=570000.0 if low else (1030000.0 if phone else 1320000.0)
+	get_viewport().scaling_3d_scale=clampf(.85*sqrt(pixel_budget*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
 
 func fx(kind,b,strong):
 	if kind!="hit": return
+	# A shot to the face breaks shop glasses.
+	if b.last_contact.distance_squared_to(b.head)<b.last_contact.distance_squared_to(b.torso): dolls[b.id].glasses_hit(b)
 	if b.profile.model_index==3: dolls[b.id].spill(strong,-B.xyz(b.dir,0))
 	# A hard shot leaves its mark on the face at once.
 	if strong: dolls[b.id].bruise_now(game and game.pair[1-b.id].charged_attack)
@@ -321,6 +344,151 @@ func multi(mesh:Mesh,count:int,box:AABB) -> MultiMeshInstance3D:
 	node.visible=false
 	add_child(node)
 	return node
+
+# Smoke off the whirling glove: a faint haze while it starts, a thick trail at full speed
+# (puffs per second grow with the square of the glove's speed), and a cloud where it lands.
+const SMOKE_MAX=80
+var smoke=[]
+var smoke_draw:MultiMeshInstance3D
+var smoke_next=0
+var smoke_carry=0.0
+var smoke_last=Vector3.INF
+var smoke_alive=false
+var smoke_hit=false
+const SPARK_MAX=60
+var sparks=[]
+var spark_draw:MultiMeshInstance3D
+var spark_alive=false
+const SPARK_COLORS=[Color(1,.95,.55),Color(1,.8,.25),Color(1,1,.9),Color(1,.6,.2)]
+func eye_sparks(v):
+	var side=v.dir.orthogonal()
+	var height=1.55*v.profile.stature+v.profile.head_height-1.97+.12
+	for e in 2:
+		var eye=Vector3(v.pos.x,height,v.pos.y)+Vector3(v.dir.x,0,v.dir.y)*v.profile.body_radius*.95+Vector3(side.x,0,side.y)*(e*2-1)*.14
+		for n in SPARK_MAX/2:
+			var a=randf()*TAU
+			var out=Vector3(v.dir.x,0,v.dir.y)*randf_range(.4,1.6)+Vector3(side.x,0,side.y)*(e*2-1)*randf_range(.2,1.4)+Vector3(cos(a),sin(a),0)*.9
+			var q=sparks[e*(SPARK_MAX/2)+n]
+			q.pos=eye
+			q.vel=out*randf_range(1.6,3.4)+Vector3(0,1.2,0)
+			q.span=randf_range(.5,1.1)
+			q.life=q.span
+			q.r=randf_range(.07,.14)
+			q.col=SPARK_COLORS[randi()%SPARK_COLORS.size()]
+	spark_alive=true
+
+func update_sparks(dt):
+	if not spark_alive:
+		spark_draw.visible=false
+		return
+	spark_draw.visible=true
+	var any=false
+	var mm=spark_draw.multimesh
+	for i in SPARK_MAX:
+		var q=sparks[i]
+		if q.life<=0:
+			mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+			continue
+		any=true
+		q.life-=dt
+		q.vel.y-=6.0*dt
+		q.vel*=exp(-dt*1.5)
+		q.pos+=q.vel*dt
+		var k=q.life/q.span
+		# They flicker as they die out.
+		var r=q.r*(.6+.4*k)*(.7+.3*sin(q.life*60.0+i))
+		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ONE*r),q.pos))
+		mm.set_instance_color(i,Color(q.col.r,q.col.g,q.col.b,k))
+	spark_alive=any
+func build_smoke():
+	var gradient=Gradient.new()
+	gradient.set_color(0,Color(1,1,1,1))
+	gradient.set_color(1,Color(1,1,1,0))
+	var tex=GradientTexture2D.new()
+	tex.gradient=gradient
+	tex.fill=GradientTexture2D.FILL_RADIAL
+	tex.fill_from=Vector2(.5,.5)
+	tex.fill_to=Vector2(1,.5)
+	tex.width=64
+	tex.height=64
+	var mat=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+	mat.billboard_keep_scale=true
+	mat.vertex_color_use_as_albedo=true
+	mat.albedo_texture=tex
+	var quad=QuadMesh.new()
+	quad.size=Vector2.ONE
+	quad.material=mat
+	smoke_draw=multi(quad,SMOKE_MAX,AABB(Vector3(-8,-1,-6),Vector3(16,8,12)))
+	for i in SMOKE_MAX: smoke.append({pos=Vector3.ZERO,vel=Vector3.ZERO,life=0.0,span=1.0,r0=.1,r1=.4})
+	# Sparks out of his eyes when the blow lands: small, bright, added on top of the picture.
+	var hot=mat.duplicate()
+	hot.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+	var dot=QuadMesh.new()
+	dot.size=Vector2.ONE
+	dot.material=hot
+	spark_draw=multi(dot,SPARK_MAX,AABB(Vector3(-8,-1,-6),Vector3(16,8,12)))
+	for i in SPARK_MAX: sparks.append({pos=Vector3.ZERO,vel=Vector3.ZERO,life=0.0,span=1.0,r=.05,col=Color.WHITE})
+
+func puff(p:Vector3,v:Vector3,r0:float,r1:float,span:float):
+	smoke_next=(smoke_next+1)%SMOKE_MAX
+	var q=smoke[smoke_next]
+	q.pos=p
+	q.vel=v
+	q.r0=r0
+	q.r1=r1
+	q.span=span
+	q.life=span
+	smoke_alive=true
+
+func update_smoke(game,dt):
+	if game.phase=="whirl":
+		var o=game.pair[game.whirl_by]
+		var g:Vector3=o.fists[o.whirl_hand]
+		if smoke_last!=Vector3.INF and o.whirl_wind>.5 and not game.whirl_hit:
+			var speed=(g-smoke_last).length()/maxf(dt,.001)
+			var k=clampf(speed/36.0,0,1)
+			smoke_carry+=(5.0+120.0*k*k)*(.5 if low or phone else 1.0)*dt if speed>1.5 else 0.0
+			while smoke_carry>=1.0:
+				smoke_carry-=1.0
+				var j=Vector3(randf_range(-1,1),randf_range(-1,1),randf_range(-1,1))*.06
+				puff(g.lerp(smoke_last,randf())+j,(g-smoke_last).normalized()*-.4+Vector3(0,.25,0),.1+.1*k,.4+.45*k,.7+.6*randf())
+		smoke_last=g
+		if game.whirl_hit and not smoke_hit:
+			smoke_hit=true
+			eye_sparks(game.pair[1-game.whirl_by])
+			for n in (8 if low or phone else 14):
+				var a=randf()*TAU
+				var out=Vector3(cos(a),randf_range(-.3,.8),sin(a))*randf_range(.6,1.6)
+				puff(g+out*.1,out,.18,.75,.9+.5*randf())
+	else:
+		smoke_last=Vector3.INF
+		smoke_hit=false
+		smoke_carry=0.0
+	update_sparks(dt)
+	if not smoke_alive:
+		smoke_draw.visible=false
+		return
+	smoke_draw.visible=true
+	var any=false
+	var mm=smoke_draw.multimesh
+	for i in SMOKE_MAX:
+		var q=smoke[i]
+		if q.life<=0:
+			mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO))
+			continue
+		any=true
+		q.life-=dt
+		q.vel*=exp(-dt*2.2)
+		q.vel.y+=.35*dt
+		q.pos+=q.vel*dt
+		var k=1.0-q.life/q.span
+		var r=lerpf(q.r0,q.r1,1.0-pow(1.0-k,2))
+		mm.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3.ONE*r),q.pos))
+		mm.set_instance_color(i,Color(.9,.89,.86,.72*(1.0-k)*clampf(k*8.0,0,1)))
+	smoke_alive=any
 
 func build_puke():
 	var toon=toon_material()
@@ -433,8 +601,13 @@ func update_puke(game,dt,sound):
 			# Pours out under him in a thick stream; harder heaves, a heavier gush.
 			puke_owed[p.id]+=dt*(110.0 if low else 240.0)*p.retch
 			var fd=B.xyz(p.dir,0)
-			var side=fd.cross(Vector3.UP)
 			var mouth=p.head+fd*.24+Vector3(0,-.13,0)
+			# Straight out of the drawn mouth, the way the face points (down when he is doubled over).
+			var lips=dolls[p.id].mouth_at(p)
+			if lips:
+				mouth=lips[0]
+				fd=lips[1]
+			var side=fd.cross(Vector3.UP).normalized()
 			while puke_owed[p.id]>=1.0:
 				puke_owed[p.id]-=1.0
 				# A strong gush: shot out of the mouth, then gravity bends it down to the canvas.
@@ -564,7 +737,8 @@ func warm_up():
 func update(game,dt,sound):
 	referee.position.x=game.referee_x
 	referee.position.z=game.referee_z
-	if referee_enabled:
+	var show_ref=referee_enabled and not shop_preview and not covered_lobby
+	if show_ref:
 		# The pickle's wig, worn or lying on the canvas: the referee's mittens stay out of it.
 		referee_motion.wigs.clear()
 		for d in dolls:
@@ -607,7 +781,18 @@ func update(game,dt,sound):
 		pitch=lerpf(pitch,.12,1-exp(-dt*6))
 	camera.position=focus+Vector3(sin(now*211)*game.shake,boom*sin(pitch)+cos(now*187)*game.shake,boom*cos(pitch))
 	camera.look_at(focus)
-	if warm_left==0: ringside.update(game,dt,camera)
+	referee.visible=show_ref
+	# Cut away foreground ropes and posts in the showroom only. The closest
+	# rope is 2.57 m from the centre, beyond even an extended glove.
+	camera.near=4.48 if shop_preview else .05
+	if shop_preview:
+		var yaw=.53-shop_angle
+		var orbit=Vector3(sin(yaw),.065,cos(yaw)).normalized()
+		var right=Vector3(orbit.z,0,-orbit.x).normalized()
+		var dist=6.18
+		var aim=Vector3(0,1.44,0)+right*dist*tan(deg_to_rad(camera.fov)*.5)*aspect*(1.-2.*shop_center)
+		camera.position=aim+orbit*dist
+		camera.look_at(aim)
 	outside.visible=down.over
 	for p in game.pair:
 		if warm_left==0 and game.phase=="intro" and game.select<2 and p.id!=game.select:
@@ -620,6 +805,7 @@ func update(game,dt,sound):
 		dolls[p.id].fit_gloves(p,dolls[1-p.id],ropes)
 	if sound.has_method("chirp"): sound.chirp(dolls[0].birds_singing or dolls[1].birds_singing)
 	update_puke(game,dt,sound)
+	update_smoke(game,dt)
 	if drops_alive:
 		drops_alive=false
 		var mm=drop_draw.multimesh
@@ -638,7 +824,6 @@ func update(game,dt,sound):
 			mm.set_instance_transform(i,Transform3D(basis,q.pos))
 	if warm_left>0:
 		warm_up()
-		if warm_left>0: ringside.actor.position=Vector3(0,0,-3.9)
 	var update_fans=now-last_fans>=(.065 if low or budget_level else .029)
 	for i in crowd.size():
 		if not update_fans: break

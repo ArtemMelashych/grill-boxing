@@ -10,7 +10,7 @@ signal selection_received(slot: int, fighter_index: int, ready: bool)
 signal pause_changed(paused: bool, seconds: float)
 
 const RELAY = "wss://grill-boxing-rooms.artemmelashych-bf5.workers.dev"
-const PROTOCOL=5  # Idle life layer (weave moves the head) and softer acceleration change the simulation.
+const PROTOCOL=6  # Whirl finisher, career profiles and livelier body motion change the simulation.
 var starting=false
 var compatible=false
 var last_input := {}
@@ -33,6 +33,10 @@ var ping_sent_at := -1
 var ping_clock := 0
 var local_fighter_ready := false
 var remote_fighter_ready := false
+var local_style=0
+var remote_style=0
+var local_gear := []    # shop items on our fighter, sent with the pick
+var remote_gear := []   # and the ones on his (looks only: the simulation never sees them)
 var pause_used := false
 var pause_remaining := 0.0
 var lobby_remaining := 30.0
@@ -173,6 +177,13 @@ func _on_message(message: Dictionary):
 				incompatible()
 				return
 			lobby_remaining = 30.0
+			var style=message.get("style",0)
+			remote_style=clampi(int(style),0,preload("res://gear.gd").STYLES.size()-1) if style is float or style is int else 0
+			var worn = message.get("gear", [])
+			remote_gear = []
+			if worn is Array:
+				for id in worn:
+					if id is String and id in ["glasses","stubble","hat","wraps"]: remote_gear.append(id)
 			selection_received.emit(int(message.get("slot", 0)), int(message.get("fighter", 0)), bool(message.get("ready", false)))
 		"peer_disconnected":
 			peer_ready = false
@@ -223,7 +234,7 @@ func send_resume():
 func send_selection(slot: int, fighter_index: int):
 	local_fighter_ready = true
 	lobby_remaining = 30.0
-	_send({"type":"selection","format":PROTOCOL,"slot":slot,"fighter":fighter_index,"ready":true})
+	_send({"type":"selection","format":PROTOCOL,"slot":slot,"fighter":fighter_index,"ready":true,"gear":local_gear,"style":local_style})
 
 func _send(message: Dictionary):
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:

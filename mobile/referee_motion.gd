@@ -329,7 +329,7 @@ func update(game,sound):
 	for part in attachments: part.transform=attachments[part]
 	var dt=clampf(game.now-elapsed,0,.05)
 	elapsed=game.now
-	var live=game.phase in ["fight","foul","down","ko","count","sick"]
+	var live=game.phase in ["fight","foul","down","ko","count","sick","whirl"]
 	var changed=game.phase!=phase_before
 	if changed:
 		if game.phase in ["foul","down","ko","break","end","sick"]:

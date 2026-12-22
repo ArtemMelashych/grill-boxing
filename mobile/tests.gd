@@ -23,6 +23,9 @@ func attack(dist,h,expect,block=false,dodge=false):
 		game.now=n*Bout.DT
 		game.simulate([frame(Vector2.ZERO,h if n==0 else -1),frame(Vector2.UP if dodge else Vector2.ZERO,-1,block)])
 	check("".join(events)==expect,[dist,h,expect,events])
+	var stain=[0,0]
+	if expect=="hit": stain[mini(1,h)]=1
+	check(game.pair[0].wrap_hits==stain and game.pair[1].wrap_hits==[0,0],["only clean hits stain the striking hand",h,expect])
 
 func more_tests():
 	var idle=frame()
@@ -35,7 +38,7 @@ func more_tests():
 			var move=Vector2(1 if n>15 and n<90 else 0,sign_y if n<64 else 0)
 			match_game.now=n*Bout.DT
 			match_game.simulate([frame(move,1 if n==90 else -1),frame(Vector2.ZERO,-1,true)])
-		check(match_game.pair[1].flank and match_game.pair[1].received==1,"flank")
+		check(match_game.pair[1].flank and match_game.pair[1].received==1,["flank",match_game.pair[1].flank,match_game.pair[1].received,match_game.pair[0].pos,match_game.pair[0].dir])
 	for h in 2:
 		var g=Bout.new()
 		g.begin()
@@ -296,6 +299,11 @@ func combo_and_evade_tests():
 			most=maxf(most,e.pair[1].evade)
 		check(most>.6 and e.pair[1].evade_kind==hand,"guard reacts to the punch")
 
+# Supers need power 90: give a fighter just that (a copy, the roster stays as it is).
+func super_ready(b):
+	b.profile=b.profile.duplicate()
+	b.profile.power=maxf(b.profile.power,.9)
+
 func fight_at(gap):
 	var g=Bout.new()
 	g.begin()
@@ -430,6 +438,7 @@ func bot_foul_tests():
 func auto_release_tests():
 	# Holding the hook button: the super hook fires by itself at 2 s; letting go later throws nothing more.
 	var g=fight_at(3.0)
+	super_ready(g.pair[0])
 	var hold=frame()
 	hold.hold_right=true
 	var fired=-1.0
@@ -443,6 +452,15 @@ func auto_release_tests():
 	g.tick([rel,frame()])
 	for i in 5: g.tick([frame(),frame()])
 	check(g.pair[0].attack<0,"release after the auto throw does nothing")
+	# Under power 90 there is no super: holding the button charges nothing.
+	g=fight_at(3.0)
+	g.pair[0].profile=g.pair[0].profile.duplicate()
+	g.pair[0].profile.power=.85
+	var weak=false
+	for i in 300:
+		g.tick([hold,frame()])
+		if g.pair[0].charging_right or g.pair[0].charged_attack: weak=true
+	check(not weak,"no super under power 90")
 
 func wig_tests():
 	for striker in 2:
@@ -458,6 +476,7 @@ func wig_tests():
 			g.pair[1].pos.x=gap*.5
 			var attacker=g.pair[striker]
 			var victim=g.pair[1-striker]
+			super_ready(attacker)
 			for i in 255:
 				var inputs=[frame(),frame()]
 				var right=inputs[striker]
@@ -498,6 +517,7 @@ func wig_landing_tests():
 			a.pos=spot-Vector2(1.66*facing,0)
 			a.dir=Vector2(facing,0)
 			v.dir=-a.dir
+			super_ready(a)
 			for i in 255:
 				var inputs=[frame(),frame()]
 				inputs[0].hold_right=i>=52 and i<195
@@ -697,6 +717,9 @@ func language_tests():
 	check(L.t("ГОРЧИЦА берёт раунд  ·  +24 здоровья")=="MUSTARD takes the round  ·  +24 health","status with a name")
 	check(L.t("ТРОЙКА!   КОМБО ×3")=="THREE!   COMBO ×3","combo call")
 	check(L.t("ГОРЯЧАЯ ТРОЙКА")=="HOT THREE","signature in capitals")
+	check(L.t("Кукурузина")=="Corn","fighter five")
+	for item in preload("res://gear.gd").ITEMS:
+		check(L.t(item.name)!=item.name and L.t(item.line)!=item.line,item.id)
 	check(L.t("Сосиска")=="Sausage","fighter name in title case")
 	check(L.t("РАУНД  2 / 3")=="ROUND  2 / 3","round counter")
 	# Every line the game writes must come out without Cyrillic in English.
@@ -835,7 +858,7 @@ func lunge_tests():
 	cmd.double=Vector2.RIGHT
 	g.tick([cmd,guard])
 	for i in 75: g.tick([frame(),guard])
-	var chip=g.pair[0].POWER[1]*g.pair[0].LUNGE_DAMAGE*.07
+	var chip=g.pair[0].POWER[1]*g.pair[0].profile.power*g.pair[0].LUNGE_DAMAGE*.07
 	check(is_equal_approx(g.pair[1].hp,100.0-chip) and g.pair[1].received==0 and not g.pair[1].three_steps,"guard absorbs running right with normal chip damage")
 
 # The rig is not in a tree here, so its cached global poses never refresh: chain the local ones.
@@ -897,7 +920,123 @@ func ringside_tests():
 	nurse.actor.free()
 	nurse.free()
 
+func career_tests():
+	var C=load("res://career.gd")
+	var cr=C.new()
+	check(cr.fighter_open(0) and not cr.fighter_open(1) and not cr.fighter_open(2) and not cr.fighter_open(3) and not cr.fighter_open(4),"only sausage available at first")
+	check(cr.unlocked(0) and not cr.unlocked(1),"first rung open, second shut")
+	var g=Bout.new()
+	g.choose(0,0)
+	g.choose(1,2)
+	g.begin()
+	g.winner=0
+	g.knockout=true
+	cr.current=0
+	cr.finish(g)
+	var paid=cr.coins
+	check(cr.stars[0]==7 and cr.unlocked(1) and not cr.fighter_open(2) and cr.newly_open==-1,["KO win, never down: three stars and the next rung, no fighter yet",cr.stars[0],cr.newly_open])
+	cr.stars=[1,1,1,0,0,0]
+	cr.current=3
+	cr.scored=false
+	cr.finish(g)
+	check(cr.fighter_open(2) and cr.newly_open==2 and not cr.fighter_open(1),"the squash joins after the fourth rung")
+	cr.stars[0]=7
+	cr.coins=50
+	check(paid==200,["career pay",paid])
+	cr.finish(g)
+	check(cr.coins==50,"a bout pays once")
+	var base=g.roster[0]
+	check(cr.train(0,1) and cr.levels_of(0)[1]==1 and cr.coins==20,"training costs coins")
+	check(not cr.train(0,1),"not enough coins")
+	var p=cr.trained(base,0)
+	check(is_equal_approx(p.power,base.power*(1.0+C.STEPS[1])) and p.brawn>0 and base.brawn==0.0,"trained copy is stronger, the roster untouched")
+	check(g.roster[0].power<g.roster[1].power+.01 and g.roster[0].power<g.roster[3].power,"the sausage starts weakest in power")
+
+	cr.stars=[7,7,7,7,7,5]
+	check(cr.fighter_open(3) and not cr.fighter_open(4),"corn stays locked at 17 stars")
+	cr.current=5
+	cr.scored=false
+	cr.finish(g)
+	check(cr.newly_open==4 and cr.fighter_open(4) and cr.total()==18,"corn joins on last star in rematch")
+	check(g.roster[4].power>g.roster[3].power and g.roster[4].stamina>g.roster[3].stamina,"corn outclasses shawarma")
+	g.online=true
+	cr.scored=false
+	cr.finish(g,1)
+	check(cr.last_coins==50,"online guest loss")
+	cr.scored=false
+	g.winner=1
+	cr.finish(g,1)
+	check(cr.last_coins==200,"online guest win")
+	cr.scored=false
+	cr.finish(g,0)
+	check(cr.last_coins==50,"online host loss")
+
+func whirl_tests():
+	# Two lefts landed, then forward + right: the whirl plays out and the bout goes on.
+	var g=fight_at(1.5)
+	var a=g.pair[0]
+	a.chain=[0,0]
+	a.last_hit=g.now
+	var hp=g.pair[1].hp
+	g.tick([frame(Vector2.RIGHT,1),frame()])
+	g.tick([frame(),frame()])
+	check(g.phase=="whirl",["forward + right after two lefts starts the whirl",g.phase])
+	var sat=false
+	var lowest_sit=0.0
+	for i in 1300:
+		g.tick([frame(),frame()])
+		lowest_sit=maxf(lowest_sit,g.pair[1].sit)
+		if g.phase!="whirl": break
+	var v=g.pair[1]
+	check(g.phase=="fight" and v.hp<hp and v.hp>0 and lowest_sit>.99 and v.sit==0.0 and v.climb==0.0,["whirl: hit, sat down, back up and fighting",g.phase,v.hp,lowest_sit])
+	check(absf(v.pos.x)<4.66 and absf(v.pos.y)<2.57,"whirl leaves him inside the ropes")
+	# Not without the two lefts.
+	g=fight_at(1.5)
+	g.tick([frame(Vector2.RIGHT,1),frame()])
+	g.tick([frame(),frame()])
+	check(g.phase=="fight","no whirl without the two lefts")
+
+func outfit_tests():
+	var g=Bout.new()
+	g.choose(0,4)
+	g.choose(1,4)
+	g.preview_shop=true
+	for i in 200: g.tick([frame(),frame()])
+	check(g.pair[0].pos.is_zero_approx(),"shop footwork stays centred")
+	g.begin()
+	check(g.pair[0].profile.model_index==4 and not g.preview_shop,"corn ready to box")
+	g.pair[0].wrap_hits=[4,6]
+	g.reset(true)
+	check(g.pair[0].wrap_hits==[4,6],"wraps carry across rounds")
+	g.reset()
+	check(g.pair[0].wrap_hits==[0,0],"fresh wraps in a new bout")
+	var c=preload("res://career.gd").new()
+	var wraps=preload("res://gear.gd").ITEMS[3]
+	c.coins=wraps.price
+	check(c.shop(wraps) and "wraps" in c.worn and c.coins==0,"wear new wraps")
+	check(c.shop(wraps) and not "wraps" in c.worn and c.shop(wraps) and "wraps" in c.worn,"toggle wraps for free")
+	var gear=preload("res://gear.gd")
+	check(gear.ITEMS[1].price==500 and gear.ITEMS[2].price==10000,"stubble and hat prices")
+	for i in 3:
+		var frame_item=gear.product(0,i)
+		c.coins=[1500,2000,4000][i]-1
+		check(not c.shop(frame_item),"frames charged separately")
+		c.coins+=1
+		check(c.shop(frame_item) and c.coins==0 and c.equipped(frame_item),"correct frame price")
+	check(c.shop(gear.product(0,0)) and c.glasses_style==0 and c.worn.count("glasses")==1,"swap owned frames for free")
+	var hud=preload("res://hud.gd").new()
+	hud.turn_shop(PI*.5)
+	var at=hud.shop_angle
+	for i in 100: hud.orbit_shop(1./60)
+	check(at==hud.shop_angle,"inspect a detail")
+	for i in 60: hud.orbit_shop(1./60)
+	check(hud.shop_angle>at,"orbit resumes")
+	hud.free()
+
 func _initialize():
+	outfit_tests()
+	whirl_tests()
+	career_tests()
 	ringside_tests()
 	lunge_tests()
 	directional_tests()

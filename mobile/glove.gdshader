@@ -33,7 +33,10 @@ void fragment() {
 	float edge = (1.0-smoothstep(0.001,0.006,seam))*smoothstep(0.09,0.15,abs(p.x))*(1.0-cuff);
 	float wrist = 1.0-smoothstep(0.001,0.009,abs(p.z+0.139));
 	float shade = 0.18*palm + 0.17*cuff + 0.34*root + 0.22*fold*palm + 0.12*fingers;
-	float stitch = (1.0-smoothstep(0.001,0.003,abs(seam-0.009))) * step(0.42,fract(p.z*58.0)) * smoothstep(0.135,0.17,abs(p.x));
+	float zwidth = fwidth(p.z)*58.;
+	float spacing = mix(smoothstep(.15,.27,abs(fract(p.z*58.)-.21)),.58,smoothstep(.16,.68,zwidth));
+	float width = max(.003, fwidth(seam));
+	float stitch = (1.-smoothstep(.0,width,abs(seam-.009))) * (.003/width) * spacing * smoothstep(.135,.17,abs(p.x));
 	ALBEDO = base * (1.0-shade) * (1.0-0.46*edge-0.32*wrist) + vec3(0.14)*stitch;
 	EMISSION = base * (0.055 + 0.045*thumb);
 	ROUGHNESS = clamp(0.39 + 0.15*palm + 0.1*cuff - 0.17*max(base.r,base.b),0.29,0.62);

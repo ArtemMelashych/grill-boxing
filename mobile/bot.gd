@@ -36,6 +36,30 @@ var charging=false
 var charge_ticks=0
 var super_ready=-1.0
 var feint_shown=0.0
+# Career opponents fight in their own way: "" plain, guard, runner, pressure, slugger, counter,
+# champ (reads the punch you lean on most and covers up and counters against it).
+var style=""
+var seen=[]          # the player's last punches, for the champion
+var foe_was_punching=false
+const STYLE_PRESS={"guard":.55,"runner":.8,"pressure":1.35,"slugger":.9,"counter":.5}
+const STYLE_DEFEND={"guard":1.45,"counter":1.2,"pressure":.65,"runner":1.1}
+const STYLE_COOL={"guard":1.3,"pressure":.68,"slugger":1.15,"runner":.9}
+
+# How much the champion has read you: 0 while you mix it up, up to 1 when you lean on one punch.
+func read_you() -> float:
+	if style!="champ" or seen.size()<4: return 0.0
+	var counts=[0,0,0]
+	for h in seen: counts[h]+=1
+	return clampf((float(counts.max())/seen.size()-.45)/.4,0,1)
+
+func press() -> float: return minf(.97,PRESS[level]*STYLE_PRESS.get(style,1.0))
+func defend() -> float: return minf(.97,DEFEND[level]*STYLE_DEFEND.get(style,1.0)+.3*read_you())
+func punish_rate() -> float:
+	if style=="counter": return .97
+	return minf(.97,PUNISH[level]+.35*read_you())
+func react() -> float: return REACT[level]*(.65 if style=="counter" else 1.0)
+func super_rate() -> float: return SUPER[level]*(3.5 if style=="slugger" else 1.0)
+func super_rest() -> float: return SUPER_REST[level]*(.45 if style=="slugger" else 1.0)
 
 func reset(difficulty,seed_value):
 	level=clampi(difficulty,0,2)
@@ -53,6 +77,8 @@ func reset(difficulty,seed_value):
 	charging=false
 	charge_ticks=0
 	super_ready=-1.0
+	seen=[]
+	foe_was_punching=false
 
 # A punch that passed its landing point without contact leaves the attacker open until it ends,
 # and the guard needs a moment to come back up, so the bot keeps pressing briefly after that.
@@ -60,15 +86,15 @@ func punish(game,me,foe):
 	var whiff=foe.attack>=0 and foe.contact<0 and foe.t>Boxer.LAND[foe.attack]+.017
 	if whiff and whiff_seen<0:
 		whiff_seen=game.now
-		whiff_try=rng.randf()<PUNISH[level]
+		whiff_try=rng.randf()<punish_rate()
 		whiff_hand=foe.attack
 	if whiff_seen<0: return -1
 	var age=game.now-whiff_seen
 	# Give up once the window closes, the foe covers up, or swings again.
-	if age>REACT[level]+.45 or foe.guard>.5 or (foe.attack>=0 and not whiff):
+	if age>react()+.45 or foe.guard>.5 or (foe.attack>=0 and not whiff):
 		whiff_seen=-1.0
 		return -1
-	if not whiff_try or age<REACT[level]: return -1
+	if not whiff_try or age<react(): return -1
 	if me.attack>=0 or me.stun or me.broken or me.guard>.2: return -1
 	if me.energy<Boxer.COST[0]: return -1
 	var dist=me.pos.distance_to(foe.pos)
@@ -88,6 +114,10 @@ func sample(game):
 	decision-=dt
 	cooldown-=dt
 	if super_ready<0: super_ready=game.now+rng.randf_range(4.0,8.0)
+	if foe.attack>=0 and not foe_was_punching and style=="champ":
+		seen.append(mini(foe.attack,2))
+		if seen.size()>8: seen.pop_front()
+	foe_was_punching=foe.attack>=0
 	if charging:
 		var reply=load_super(game,me,foe)
 		if reply: return reply
@@ -149,14 +179,17 @@ func sample(game):
 			movement=across if edge else -axis
 			blocking=threat and me.energy>8
 			combo=0
-		elif me.attack<0 and (threat or (approach and dist<2.18 and rng.randf()<.4)) and rng.randf()<DEFEND[level]:
+		elif me.attack<0 and (threat or (approach and dist<2.18 and rng.randf()<.4)) and rng.randf()<defend():
 			blocking=true
 			if level and rng.randf()<.58: movement=across if edge else -axis
-		elif me.attack<0 and game.now>=super_ready and me.energy>maxf(Boxer.CHARGE_MIN,reserve-4.0) and dist>1.2 and dist<3.1 and foe.attack<0 and rng.randf()<SUPER[level]*(3.0 if foe.lost>0 or foe.stun>0 else 1.0):
+		elif me.attack<0 and game.now>=super_ready and me.energy>maxf(Boxer.CHARGE_MIN,reserve-4.0) and dist>1.2 and dist<3.1 and foe.attack<0 and rng.randf()<super_rate()*(3.0 if foe.lost>0 or foe.stun>0 else 1.0):
 			# Wind up the super hook from just outside reach, then step in to throw it.
 			charging=true
 			charge_ticks=0
 			return {move=-axis*.2,hand=-1,block=false,hold_right=true}
+		elif style=="runner" and dist<1.75 and me.attack<0 and rng.randf()<.7:
+			# Too close for him: slide out and round, then come back in with the jab.
+			movement=-axis*.7+across*.6
 		elif dist>2.04 or me.dir.dot(axis)<.72:
 			movement=axis+across*(.16*level if dist>2.7 else .03)
 		elif foe.guard>.6 and level>0 and foe.dir.dot(-axis)>.81 and me.energy>=Boxer.COST[1]+4 and rng.randf()<.84:
@@ -166,23 +199,27 @@ func sample(game):
 			feint_shown=game.now+rng.randf_range(2.0,4.0)
 			movement=axis*.65
 			decision=minf(decision,.16)
-		elif me.attack<0 and cooldown<=0 and rng.randf()<PRESS[level] and not (game.now>=super_ready and me.energy<reserve):
+		elif me.attack<0 and cooldown<=0 and rng.randf()<press() and not (game.now>=super_ready and me.energy<reserve):
 			# (When a super hook is due, he holds his punches a moment to save the stamina for it.)
 			var close=dist<1.73
 			var flank=foe.dir.dot(-axis)<.82
 			var roll=rng.randf()
+			if style=="runner": roll=roll*1.6+.35   # mostly the jab, from range
+			elif style=="slugger": roll*=.7
 			if close and me.energy>=Boxer.COST[2]+4 and roll<.33 and not flank: hand=2
 			elif me.energy>=Boxer.COST[1]+4 and (flank or roll<.63): hand=1
 			else: hand=0
-			cooldown=[1.44,.81,.52][level]*rng.randf_range(.88,1.32)
+			cooldown=[1.44,.81,.52][level]*rng.randf_range(.88,1.32)*STYLE_COOL.get(style,1.0)
 			combo+=1
 			if combo>level+1:
 				cooldown+=.44
 				combo=0
 			movement=axis*.25
+		elif me.attack<0 and style=="pressure":
+			movement=axis*.55+across*.25
 		elif me.attack<0:
 			movement=across*.54 if edge or rng.randf()<.55 else -axis*.35
-			blocking=dist<1.97 and rng.randf()<DEFEND[level]*.65
+			blocking=dist<1.97 and rng.randf()<defend()*.65
 		if blocking and dist<1.55 and me.energy>20 and rng.randf()<SHOVE[level]: tap=axis
 		elif me.energy<18 and dist<1.6 and level>0 and rng.randf()<.25: tap=-axis
 		if movement==Vector2.ZERO and not blocking:
@@ -201,14 +238,14 @@ func load_super(game,me,foe):
 	charge_ticks+=1
 	if charge_ticks>2 and not me.charging_right:
 		charging=false
-		super_ready=game.now+SUPER_REST[level]*rng.randf_range(.8,1.3)
+		super_ready=game.now+super_rest()*rng.randf_range(.8,1.3)
 		return null
 	var dist=me.pos.distance_to(foe.pos)
 	var axis=me.pos.direction_to(foe.pos)
 	var ready=me.charge_time>=1.0
 	if ready and (dist<2.0 or me.charge_time>2.4):
 		charging=false
-		super_ready=game.now+SUPER_REST[level]*rng.randf_range(.8,1.3)
+		super_ready=game.now+super_rest()*rng.randf_range(.8,1.3)
 		return {move=axis*.3,hand=1,block=false,hold_right=false,release_right=true}
 	var step=axis*.5 if ready else (-axis*.3 if dist<1.6 else axis.orthogonal()*.3)
 	return {move=step*PACE[level],hand=-1,block=false,hold_right=true}

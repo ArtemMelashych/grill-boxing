@@ -5,10 +5,12 @@ const Profile=preload("res://profile.gd")
 const DT=Boxer.DT
 signal event(kind,boxer,strong)
 signal changed
-var roster=[Profile.original(0),Profile.original(1),Profile.original(2),Profile.original(3)]
+var roster=[Profile.original(0),Profile.original(1),Profile.original(2),Profile.original(3),Profile.original(4)]
 var picks=[0,0]
 var pair=[]
 var phase="intro"
+var preview_shop=false
+var inspection=0.0
 var prior=""
 var now=0.0
 var remaining=60.0
@@ -52,7 +54,12 @@ var rng=RandomNumberGenerator.new()
 func _init():
 	reset()
 
+var custom=[null,null]   # trained or career profiles that replace the roster's for this bout
+func profile_of(i):
+	return custom[i] if custom[i] else roster[picks[i]]
+var names=["",""]   # a career opponent's ring name, shown instead of the fighter's
 func label(i):
+	if names[i]!="": return names[i]
 	if picks[i]==0: return ["ГОРЧИЦА","КЕТЧУП"][i]
 	return roster[picks[i]].title.to_upper()
 
@@ -60,6 +67,7 @@ func choose(i,k):
 	if phase not in ["intro","end"]: return
 	demo_clock=0.0
 	picks[i]=posmod(k,roster.size())
+	custom[i]=null   # a new pick drops the trained copy of the old one
 	pair[i].profile=roster[picks[i]]
 	changed.emit()
 
@@ -69,6 +77,25 @@ var foul_pending=-1
 # Sick from a run of lefts: who, how long it has run, when the referee decided and what.
 const SICK_HEAVES=[2.95,3.7,4.5,5.35,6.1,6.85]
 var sick_pending=-1
+var whirl_pending=-1
+var whirl_by=-1
+var whirl_t=0.0
+var whirl_from=Vector2.ZERO
+var whirl_to=Vector2.ZERO
+var whirl_n=Vector2.ZERO
+var whirl_angle0=0.0
+var whirl_angle1=0.0
+var whirl_dist0=0.0
+var whirl_hit=false
+var whirl_banged=false
+var whirl_loops=0
+var whirl_back=Vector2.ZERO
+var whirl_vel=Vector2.ZERO   # his flight: thrown off his feet, dragged down, caught by the ropes
+var whirl_air=0.0
+var whirl_up=0.0
+var whirl_spin=0.0
+var whirl_o0=Vector2.ZERO
+var whirl_o1=Vector2.ZERO   # the striker shuffles in so the man he swings round stays inside the ropes
 var sick_victim=-1
 var sick_t=0.0
 var sick_decide=-1.0
@@ -107,6 +134,21 @@ func move_referee():
 		var keep=v.profile.body_radius+REF_BODY+.04   # a little over: he moves after the referee each tick
 		if off.length()<keep: next=closest+(off.normalized() if off.length()>.001 else Vector2.UP)*keep
 		next=keep_off(next,o,o.profile.body_radius+(REF_BODY if lifting else .9))
+		next=next.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+		referee_speed=current.distance_to(next)/DT
+		referee_x=next.x
+		referee_z=next.y
+		return
+	if phase=="whirl":
+		# Well clear of the windmill and of the flight line: behind the striker, off to the far side.
+		var o=pair[whirl_by]
+		var v=pair[1-whirl_by]
+		var axis=o.pos.direction_to(v.pos)
+		var across=axis.orthogonal()
+		if across.y>0: across=-across
+		var goal=(o.pos-axis*2.0+across*1.0).clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+		var next=current.move_toward(goal,DT*3.6)
+		for p in pair: next=keep_off(next,p,p.profile.body_radius+REF_BODY+.1)
 		next=next.clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
 		referee_speed=current.distance_to(next)/DT
 		referee_x=next.x
@@ -250,8 +292,10 @@ func referee_clearance(clearance):
 	return best
 
 func reset(recover=false):
+	preview_shop=false
 	foul_pending=-1
 	sick_pending=-1
+	whirl_pending=-1
 	if not recover:
 		dq=false
 		cameo=-100.0
@@ -260,7 +304,7 @@ func reset(recover=false):
 	var old=pair
 	pair=[]
 	for i in 2:
-		var a=Boxer.new(i,roster[picks[i]],old[i] if recover else null)
+		var a=Boxer.new(i,profile_of(i),old[i] if recover else null)
 		if phase=="intro":
 			a.pos.x=-a.dir.x*2.83
 			for f in 2: a.feet[f].x=a.pos.x+(2*f-1)*a.dir.x*.33
@@ -299,7 +343,7 @@ func begin(recover=false):
 
 func pause():
 	if phase=="pause": begin()
-	elif phase in ["count","fight","break","ko","down","foul","sick"]:
+	elif phase in ["count","fight","break","ko","down","foul","sick","whirl"]:
 		prior=phase
 		phase="pause"
 		changed.emit()
@@ -347,6 +391,7 @@ func notify(kind,b,strong):
 		"cameo": cameo=now
 		"foul": foul_pending=b.id
 		"sick": sick_pending=b.id
+		"whirl": whirl_pending=b.id
 		"shove":
 			shake=maxf(shake,.05)
 			status="ТОЛЧОК"
@@ -621,6 +666,196 @@ func lift_side(o,v):
 const REF_BODY=.72   # the referee roll and arms: how far a fighter's body stays from his centre
 func lift_spot(o,v):
 	return (o.pos+lift_side(o,v)*(o.profile.body_radius+REF_BODY+.04)).clamp(Vector2(-3.65,-1.72),Vector2(3.65,1.45))
+
+func start_whirl(o):
+	var v=pair[1-o.id]
+	for a in pair:
+		a.cancel_hands()
+		a.clinch_t=-1.0
+		a.clinch_role=0
+		a.vel=Vector2.ZERO
+	phase="whirl"
+	whirl_by=o.id
+	whirl_t=0.0
+	whirl_hit=false
+	whirl_banged=false
+	whirl_loops=0
+	# He swings the man round on his glove so the throw goes into the far or side ropes,
+	# never the near ones (that would hide it behind the ropes and the posts).
+	var axis=o.pos.direction_to(v.pos)
+	whirl_angle0=axis.angle()
+	var want=Vector2(axis.x if absf(axis.x)>.3 else (1.0 if o.pos.x<0 else -1.0),minf(axis.y,-.2))
+	whirl_angle1=whirl_angle0+wrapf(want.angle()-whirl_angle0,-PI,PI)
+	whirl_dist0=o.pos.distance_to(v.pos)
+	whirl_o0=o.pos
+	# He winds the arm on the camera side (the circle is never hidden behind him) and holds with the other.
+	var facing=Vector2.from_angle(whirl_angle1)
+	o.whirl_hand=1 if (-facing.orthogonal()).y>0 else 0
+	o.whirl_angle=-PI*.5
+	var room=Boxer.LIMIT-Vector2.ONE*.15
+	var held=o.pos+Vector2.from_angle(whirl_angle1)*2.05
+	whirl_o1=o.pos+(held.clamp(-room,room)-held)
+	pop="КАРУСЕЛЬ!"
+	pop_until=now+1.4
+	cheer=1.0
+	last_action=now
+	changed.emit()
+	event.emit("whirl",o,true)
+
+# The scene runs on its own clock t (the numbers below): the grab and yank are over in 0.3 s,
+# the windmill takes 0.7 s, the blow lands at 1 s; the flight runs in real time, and once he
+# sits against the ropes the rest plays half as fast again.
+const WHIRL_HIT=1.0
+func whirl_clock(r:float) -> float:
+	if r<.3: return r/.3
+	if r<WHIRL_HIT: return 1.0+(r-.3)*1.6/.7
+	var t=r-WHIRL_HIT+2.6
+	return t if t<3.35 else 3.35+(t-3.35)*1.5
+const WHIRL_PACE=2.0   # the whole scene plays this much faster (the flight physics too)
+func whirl_tick():
+	whirl_t+=DT*WHIRL_PACE
+	var t=whirl_clock(whirl_t)
+	var o=pair[whirl_by]
+	var v=pair[1-whirl_by]
+	# Dazed by the two lefts: he sways while the other man grabs and pulls him in.
+	v.reel=Boxer.curve(t/.3)*(1-Boxer.curve((t-2.7)/.2))
+	o.whirl_grab=Boxer.curve((t-.05)/.3)*(1-Boxer.curve((t-2.45)/.12))
+	if not whirl_hit:
+		var pull=Boxer.curve((t-.25)/.6)
+		var ang=lerpf(whirl_angle0,whirl_angle1,pull)
+		var stand=whirl_o0.lerp(whirl_o1,pull)
+		v.pos=(stand+Vector2.from_angle(ang)*lerpf(whirl_dist0,2.05,pull)).clamp(-Boxer.LIMIT,Boxer.LIMIT)
+		# A half step in as the last turn comes over the top.
+		o.pos=stand+Vector2.from_angle(ang)*.15*Boxer.curve((t-2.4)/.2)
+		o.dir=o.pos.direction_to(v.pos)
+		v.dir=-o.dir
+	var axis=o.pos.direction_to(v.pos)
+	o.whirl_hold=Boxer.xyz(v.pos-axis*(v.profile.body_radius+o.profile.glove_radius*.6),1.3*v.profile.stature+v.profile.head_height-1.97)
+	# The arm hangs, then winds forward, up, back and under, faster and faster (angle ~ t^3:
+	# about 60 rad/s at the end), 2 1/4 turns, the last one coming up from below into him.
+	# After the blow it carries on up and brakes.
+	o.whirl_wind=Boxer.curve((t-.9)/.2)*(1-Boxer.curve((t-3.0)/.3))
+	var u=Boxer.sat((t-1.0)/1.6)
+	if t<=2.6: o.whirl_angle=-PI*.5+4.5*PI*pow(u,3.0)
+	else: o.whirl_angle=4.0*PI+1.7*(1.0-exp(-(t-2.6)*7.0))
+	var turns=int((o.whirl_angle+PI*.5)/TAU+.5)
+	if turns>whirl_loops:
+		whirl_loops=turns
+		event.emit("swing",o,true)
+	if t>1.4 and pop=="КАРУСЕЛЬ!": pop=""
+	if t>=2.6 and not whirl_hit:
+		whirl_hit=true
+		var dmg=20.0*o.profile.power
+		v.hp=maxf(1.0,v.hp-dmg)
+		v.received+=1
+		o.score+=dmg
+		v.knockdowns+=0
+		shake=.26
+		shake_peak=.26
+		shake_time=.8
+		freeze=.07
+		cheer=1.6
+		event.emit("hit",v,true)
+		# Straight back along the line of the blow, into the ropes behind him.
+		whirl_from=v.pos
+		var best=INF
+		for ax in 2:
+			if absf(axis[ax])<.05: continue
+			var wall=(Boxer.ROPE[ax]-v.profile.body_radius-.06)*signf(axis[ax])
+			var run=(wall-v.pos[ax])/axis[ax]
+			if run>0 and run<best:
+				best=run
+				whirl_n=Vector2.ZERO
+				whirl_n[ax]=signf(axis[ax])
+		var inner=Boxer.ROPE-Vector2.ONE*(v.profile.body_radius+.06)
+		whirl_to=(v.pos+axis*best).clamp(-inner,inner)
+		whirl_back=(o.pos-axis*.9).clamp(-Boxer.LIMIT,Boxer.LIMIT)
+		# Launch speed to reach the ropes in about 0.45 s against the drag (x = v0/k (1 - e^-kt)).
+		var run=whirl_from.distance_to(whirl_to)
+		whirl_vel=axis*(run*2.6/(1.0-exp(-2.6*.45))+.6)
+		whirl_up=1.5
+		whirl_air=0.0
+		whirl_spin=(1.0 if randf()<.5 else -1.0)
+	if whirl_hit:
+		var fly=t-2.6
+		if t<3.35:
+			# Off his feet on an arc, air drag slowing him; once down, his boots skid and drag harder.
+			if whirl_air>0.0 or whirl_up>0.0:
+				whirl_up-=9.8*DT*WHIRL_PACE
+				whirl_air=maxf(0.0,whirl_air+whirl_up*DT*WHIRL_PACE)
+				if whirl_air<=0.0 and whirl_up<0.0: whirl_up=0.0
+			whirl_vel*=exp(-DT*WHIRL_PACE*(2.6 if whirl_air>0.0 else 4.2))
+			# The ropes: a stiff, damped spring past the line he stops at, then they throw him back.
+			var sink=(v.pos-whirl_to).dot(whirl_n)
+			if sink>0.0:
+				whirl_vel-=whirl_n*(220.0*sink+14.0*whirl_vel.dot(whirl_n))*DT*WHIRL_PACE
+				if not whirl_banged:
+					whirl_banged=true
+					event.emit("rope",v,true)
+			v.pos+=whirl_vel*DT*WHIRL_PACE
+			# However hard he comes in, the ropes stop him at their full stretch, on either side.
+			for ax in 2:
+				var stop=Boxer.ROPE[ax]-v.profile.body_radius+.14
+				if absf(v.pos[ax])>stop:
+					v.pos[ax]=signf(v.pos[ax])*stop
+					if whirl_vel[ax]*signf(v.pos[ax])>0: whirl_vel[ax]*=-.25
+			v.rope_press=clampf(sink/.22,0,1)
+		else:
+			# Settling back against them before he slides down.
+			v.pos=v.pos.lerp(whirl_to,1-exp(-DT*WHIRL_PACE*6.0))
+			whirl_air=0.0
+			v.rope_press=maxf(0.0,v.rope_press-DT*2.0)
+		v.rope_n=whirl_n
+		v.lift=whirl_air
+		v.sit_n=whirl_n
+		v.sit=Boxer.curve((t-3.35)/1.15)*(1-Boxer.curve((t-7.7)/1.5))
+		v.head_shake=sin(PI*Boxer.sat((t-5.5)/1.7))
+		v.climb=Boxer.sat((t-7.3)/2.0)
+		# Facing out into the ring while he sits.
+		var out=-whirl_n
+		v.dir=v.dir.slerp(out,1-exp(-DT*3.0)).normalized()
+		# The striker follows through, then steps back to watch.
+		o.pos=o.pos.lerp(whirl_back,1-exp(-DT*1.2)) if t>3.2 else o.pos
+		o.dir=o.dir.slerp(o.pos.direction_to(v.pos),1-exp(-DT*4.0)).normalized()
+	for a in pair:
+		a.attack=-1
+		a.guard=0.0
+		var stride=a.dir*.292+a.dir.orthogonal()*.2
+		if a.sit<=0: a.feet=[Boxer.xyz(a.pos-stride,0),Boxer.xyz(a.pos+stride,0)]
+		a.pose(now,pair[1-a.id].profile.head_height)
+	# Flung back: the upper body thrown back as he flies.
+	if whirl_hit:
+		# In the air: upper body and head thrown back, a twist and a wobble, arms flung out in front
+		# (they trail as he goes backwards), knees up; all of it fading as he hits the ropes.
+		var fly=t-2.6
+		var throw=sin(PI*Boxer.sat(fly/.75))
+		var wob=throw*(1.0-Boxer.sat(fly/.9))
+		v.bend-=.55*throw+.12*sin(fly*18.0)*wob
+		v.rock_turn=.45*whirl_spin*throw*sin(fly*9.0+.5)
+		var across=v.dir.orthogonal()
+		var reach=v.profile.head_height+.1*v.profile.stature
+		for i in 2:
+			var flung=Boxer.xyz(v.pos+v.dir*(.75+.12*sin(fly*14.0+i*2.0))+across*(2*i-1)*(.55+.1*sin(fly*11.0+i)),reach+.25*sin(fly*10.0+i*1.7))
+			v.fists[i]=v.fists[i].lerp(flung,throw*(1.0-v.sit))
+		var stride=v.dir*.292+across*.2
+		var tuck=whirl_air*.7
+		v.feet=[Boxer.xyz(v.pos-stride+v.dir*.2*throw,tuck),Boxer.xyz(v.pos+stride+v.dir*.15*throw,tuck*1.2)]
+	o.bend+=.22*sin(PI*Boxer.sat((t-2.45)/.5))
+	if t>=9.0:
+		for a in pair:
+			a.whirl_grab=0.0
+			a.whirl_wind=0.0
+			a.whirl_strike=0.0
+			a.whirl_angle=-PI*.5
+			a.lift=0.0
+			a.sit=0.0
+			a.head_shake=0.0
+			a.climb=0.0
+			a.reel=0.0
+			a.rope_press=0.0
+		phase="fight"
+		changed.emit()
+		event.emit("rise",v,false)
 
 func sick_tick(inputs):
 	sick_t+=DT
@@ -1113,8 +1348,12 @@ func tick(inputs):
 			demo_clock=fmod(demo_clock+DT,Boxer.SHOW_PERIOD)
 			slide-=slide*(1-exp(-DT*11))
 			for a in pair:
-				a.pos.x=-a.dir.x*2.83+(slide if a.id==select else 0.0)
+				var preview=preview_shop and a.id==0
+				a.pos.x=0.0 if preview else -a.dir.x*2.83+(slide if a.id==select else 0.0)
 				a.showcase(demo_clock if a.id==select else 0.0)
+				if preview:
+					a.pos=Vector2.ZERO
+					a.tilt+=inspection
 				a.pose(now,pair[1-a.id].profile.head_height)
 		"count":
 			var prev=ceili(wait)
@@ -1147,6 +1386,8 @@ func tick(inputs):
 				event.emit("idle",null,false)
 			var sick_one=sick_pending
 			sick_pending=-1
+			var whirl_one=whirl_pending
+			whirl_pending=-1
 			var floored=pair[0] if pair[0].floored else (pair[1] if pair[1].floored else null)
 			if floored: start_down(floored)
 			elif pair[0].hp<=0 or pair[1].hp<=0:
@@ -1159,6 +1400,7 @@ func tick(inputs):
 				changed.emit()
 				event.emit("ko",null,true)
 			elif sick_one>=0 and pair[sick_one].hp>0: start_sick(pair[sick_one])
+			elif whirl_one>=0 and pair[1-whirl_one].hp>0: start_whirl(pair[whirl_one])
 			elif remaining<=0:
 				var diff=pair[0].score-pair[1].score
 				var best=0 if diff>0 else 1
@@ -1181,6 +1423,8 @@ func tick(inputs):
 			foul_tick()
 		"sick":
 			sick_tick(inputs)
+		"whirl":
+			whirl_tick()
 		"end":
 			end_t+=DT
 			celebrate()

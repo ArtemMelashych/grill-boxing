@@ -8,6 +8,11 @@ const Controls=preload("res://controls.gd")
 const Bot=preload("res://bot.gd")
 const NetPlay=preload("res://netplay.gd")
 const I18n=preload("res://i18n.gd")
+const Career=preload("res://career.gd")
+const Gear=preload("res://gear.gd")
+var career=Career.new()
+var frame_index=0
+var trying=[]   # shop items tried on (not bought): shown on your fighter only while in the shop
 var game=Bout.new()
 var arena=Arena.new()
 var sound=Sound.new()
@@ -31,6 +36,7 @@ var frame_at=0
 var stats_text=""
 var settings=ConfigFile.new()
 var vision=ColorRect.new()
+var smooth=ColorRect.new()   # FXAA over the 3D picture (smooth.gdshader)
 var vision_strength=0.0
 
 func _ready():
@@ -53,6 +59,11 @@ func _ready():
 	network.peer_left.connect(online_peer_left)
 	network.selection_received.connect(online_selection_received)
 	network.pause_changed.connect(online_pause_changed)
+	smooth.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	smooth.material=ShaderMaterial.new()
+	smooth.material.shader=preload("res://smooth.gdshader")
+	smooth.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(smooth)
 	vision.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	vision.material=ShaderMaterial.new()
 	vision.material.shader=preload("res://vision.gdshader")
@@ -87,6 +98,7 @@ func _ready():
 	bind_bout()
 	settings.load("user://boxing.cfg")
 	level=clampi(settings.get_value("game","level",1),0,2)
+	career.load(settings)
 	# Sound, commentary and referee stay as the player left them.
 	# The commentary is recorded in Russian, so in English it starts off and stays one tap away.
 	sound.commentary=bool(settings.get_value("game","commentary",not I18n.english()))
@@ -134,14 +146,21 @@ func publish_phase():
 		if document: document.documentElement.setAttribute("data-bout","loading" if flow_screen=="loading" else game.phase)
 
 func phase_changed():
-	if game.phase not in ["fight","foul","sick"]:
+	if game.phase not in ["fight","foul","sick","whirl"]:
 		vision.hide()
 		vision_strength=0.0
 	publish_phase()
 	pace()
 	pad.clear()
 	if game.phase=="count":
-		bot.reset(level,randi())
+		if flow_screen=="mode": flow_screen="fighters"
+		var rung=Career.LADDER[career.current] if career.current>=0 else null
+		bot.style=rung.style if rung else ""
+		bot.reset(rung.level if rung else level,randi())
+		if game.round_no==1: career.scored=false
+	if game.phase=="end" and not career.scored:
+		career.finish(game,player_index)
+		career.save(settings)
 	sound.pause_audio(game.phase=="pause")
 	hud.queue_redraw()
 
@@ -149,7 +168,7 @@ func suspend():
 	if not ready_to_play: return
 	pad.clear()
 	if network.in_bout: return
-	if game.phase in ["fight","count","break","ko","down","foul","sick"]: game.pause()
+	if game.phase in ["fight","count","break","ko","down","foul","sick","whirl"]: game.pause()
 
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
@@ -193,13 +212,37 @@ func action(key):
 		"updates":
 			if update_activity: update_activity.checkGameUpdates()
 		"reminder": toggle_reminder()
+		"career":
+			flow_screen="career"
+			game.custom=[null,null]
+			career.current=-1
+			game.names=["",""]
+			game.phase="intro"
+			game.select=0
+			game.reset()
+			sound.stop_bout()
+			game.choose(0,career.fighter)
+			phase_changed()
+		"career_fighter_prev","career_fighter_next":
+			for step in game.roster.size():
+				career.fighter=posmod(career.fighter+(1 if key=="career_fighter_next" else -1),game.roster.size())
+				if career.fighter_open(career.fighter): break
+			game.choose(0,career.fighter)
+			career.save(settings)
 		"mode_single":
+			career.current=-1
+			game.names=["",""]
+			for slot in 2:
+				if not career.fighter_open(game.picks[slot]): game.choose(slot,0)
 			flow_screen="fighters"
 			game.phase="intro"
 			game.select=0
 			game.reset()
 			phase_changed()
 		"mode_online":
+			game.custom=[null,null]
+			game.names=["",""]
+			career.current=-1
 			if update_activity and not update_activity.onlineAllowed():
 				update_activity.checkGameUpdates()
 				return
@@ -210,6 +253,9 @@ func action(key):
 			game.select=0
 			phase_changed()
 		"next":
+			# Only fighters opened in the career: yours online, both in a single bout.
+			var slot=player_index if network.active else game.select
+			if slot<2 and not career.fighter_open(game.picks[slot]): return
 			if network.active and flow_screen=="fighters":
 				game.select=2
 				network.send_selection(player_index,game.picks[player_index])
@@ -239,7 +285,10 @@ func action(key):
 				return
 			if game.phase=="intro" and game.select<2: action("next")
 			elif game.phase=="down": action("getup")
-			else: game.begin()
+			else:
+				# Against the bot your own fighter carries his training (online both fight as stock).
+				if career.current<0: game.custom=[career.trained(game.roster[game.picks[0]],game.picks[0]),null]
+				game.begin()
 		"getup":
 			if network.in_bout: mash_pressed=true
 			else: game.mash(player_index)
@@ -249,6 +298,9 @@ func action(key):
 			elif not network.active:
 				game.pause()
 		"menu":
+			career.current=-1
+			game.custom=[null,null]
+			game.names=["",""]
 			network.close_room()
 			flow_screen="mode"
 			game.online=false
@@ -284,9 +336,68 @@ func action(key):
 			if network.connect_room(room_input.text,false):
 				online_status_text=network.status
 				room_input.hide()
+		"train":
+			flow_screen="train"
+			game.choose(0,career.fighter)
+		"frame_prev","frame_next":
+			frame_index=posmod(frame_index+(1 if key=="frame_next" else -1),Gear.STYLES.size())
+			if not "glasses" in trying: trying.append("glasses")
+			hud.shop_angle=0.
+			hud.shop_idle=0.
+			sound.fx("block",1.25)
+		"shop":
+			frame_index=career.glasses_style
+			trying.clear()
+			hud.shop_angle=0.
+			hud.shop_idle=1.6
+			hud.drag_from=-1.0
+			flow_screen="shop"
+			game.choose(0,career.fighter)
 		_:
+			if key.begins_with("try"):
+				var id=Gear.ITEMS[int(key.substr(3))].id
+				if id in trying: trying.erase(id)
+				else: trying.append(id)
+				sound.fx("block",1.3)
+				hud.queue_redraw()
+				return
+			if key.begins_with("shop") and key!="shop":
+				var item=Gear.product(int(key.substr(4)),frame_index)
+				if career.shop(item):
+					trying.erase(item.id)
+					career.save(settings)
+					hud.bought=int(key.substr(4))
+					hud.bought_clock=Time.get_ticks_msec()
+					sound.fx("power",1.3)
+				else: sound.fx("beep",.7)
+				hud.queue_redraw()
+				return
+			if key.begins_with("buy"):
+				if career.train(career.fighter,int(key.substr(3))):
+					career.save(settings)
+					hud.bought=int(key.substr(3))
+					hud.bought_clock=Time.get_ticks_msec()
+					sound.fx("power",1.3)
+				else: sound.fx("beep",.7)
+				hud.queue_redraw()
+				return
+			if key.begins_with("rung"):
+				var k=int(key.substr(4))
+				if not career.unlocked(k): return
+				var rung=Career.LADDER[k]
+				career.current=k
+				flow_screen="fighters"
+				game.choose(0,career.fighter)
+				game.choose(1,rung.model)
+				game.names=["",rung.name]
+				game.custom=[career.trained(game.roster[career.fighter],career.fighter,true),Career.opponent(game.roster[rung.model],k)]
+				game.begin()
+				sound.fx("block",1.22)
+				return
 			if key.begins_with("pick"):
 				var ids=key.substr(4).split(":")
+				# After a bout (rematch card) only opened fighters can be swapped in.
+				if game.phase=="end" and not career.fighter_open(posmod(int(ids[1]),game.roster.size())): return
 				game.choose(int(ids[0]),int(ids[1]))
 			if key.begins_with("level"): level=int(key.right(1))
 	if key.begins_with("pick"):
@@ -306,6 +417,12 @@ func action(key):
 
 func _input(e):
 	if not ready_to_play or flow_screen=="loading": return
+	if flow_screen=="shop" and e is InputEventKey and e.pressed:
+		if e.physical_keycode in [KEY_LEFT,KEY_A,KEY_RIGHT,KEY_D]:
+			hud.turn_shop(.18 if e.physical_keycode in [KEY_RIGHT,KEY_D] else -.18)
+			return
+		if e.physical_keycode==KEY_ESCAPE: action("career")
+		if e.physical_keycode in [KEY_SPACE,KEY_ENTER,KEY_ESCAPE]: return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_ENTER,KEY_SPACE: action("start")
@@ -318,7 +435,7 @@ func _input(e):
 				elif game.phase=="intro" and game.select==2: pass
 				elif game.phase=="end" and not network.active:
 					var slot=int(e.physical_keycode in [KEY_LEFT,KEY_RIGHT])
-					game.choose(slot,game.picks[slot]+(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1))
+					action("pick%d:%d"%[slot,game.picks[slot]+(1 if e.physical_keycode in [KEY_D,KEY_RIGHT] else -1)])
 			KEY_1,KEY_2,KEY_3:
 				if game.phase in ["intro","end"]: action("level"+str(e.physical_keycode-KEY_1))
 	elif e is InputEventScreenTouch and e.pressed:
@@ -364,6 +481,8 @@ func _physics_process(_dt):
 		return
 	if network.active and flow_screen!="fighters": return
 	var counting=game.phase=="count"
+	game.preview_shop=flow_screen=="shop" and game.phase=="intro"
+	game.inspection=hud.inspection
 	game.tick([player,bot.sample(game)])
 	if counting and game.phase=="fight": publish_phase()
 
@@ -396,7 +515,25 @@ func _process(dt):
 	# The frame-rate guard backs the HD extras off on a phone that cannot hold 60 fps,
 	# in a bout against the bot as well as online.
 	arena.online_budget(network.in_bout or not network.active,game.phase,dt)
+	# Filter the scene before drawing the HUD. Shed post-processing first on slower phones.
+	arena.set_covered_lobby(arena.warm_left==0 and arena.phone and game.phase=="intro" and flow_screen in ["mode","connect"])
+	smooth.visible=not arena.low and arena.budget_level==0 and not arena.covered_lobby
 	if game.phase!="pause":
+		# Shop items on your fighter; online the opponent's come with his pick.
+		if flow_screen!="shop": trying.clear()
+		network.local_gear=career.worn
+		network.local_style=career.glasses_style
+		var preview_frames=flow_screen=="shop" and "glasses" in trying
+		arena.dolls[player_index if network.active else 0].glasses_style=frame_index if preview_frames else career.glasses_style
+		arena.dolls[1-player_index if network.active else 1].glasses_style=network.remote_style if network.active else 0
+		arena.dolls[player_index if network.active else 0].gear=career.worn+trying if trying else career.worn
+		arena.dolls[1-player_index if network.active else 1].gear=network.remote_gear if network.active else []
+		arena.shop_preview=flow_screen=="shop" and game.phase=="intro"
+		if arena.shop_preview:
+			hud.orbit_shop(dt)
+			arena.shop_angle=hud.shop_angle
+		if arena.shop_preview and hud.shop_left>0:
+			arena.shop_center=(hud.area.position.x+hud.shop_left)*.5/maxf(1.,hud.size.x)
 		arena.update(game,dt,sound)
 		update_vision(dt)
 		hud.queue_redraw()
@@ -497,6 +634,8 @@ func prepare_online():
 
 func launch_online(config):
 	if flow_screen!="loading" or not local_loaded: return
+	game.custom=[null,null]   # online both fight stock: no training, same on both screens
+	game.names=["",""]
 	if not config.get("picks") is Array or config.picks.size()!=2 or not config.get("ref") is bool:
 		abort_online("Ошибка подготовки боя")
 		return

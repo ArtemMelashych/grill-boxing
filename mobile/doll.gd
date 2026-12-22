@@ -1,21 +1,129 @@
 extends RefCounted
 const Actor=preload("res://actor.gd")
 const B=preload("res://boxer.gd")
+const Gear=preload("res://gear.gd")
+var gear=[]         # shop items worn (ids from Gear.ITEMS)
+var gear_nodes=[]   # per model: id -> node
+var glasses_style=0
+var glasses_state=0 # 0 whole, 1 half a lens gone, 2 smashed
+var debris=[]       # broken bits of the glasses, falling
+# The hat's floppy top and pompom on springs: they lag behind his moves, wobble and settle,
+# and droop toward the floor when he leans or falls.
+var hat_ang=Vector2.ZERO
+var hat_spin=Vector2.ZERO
+var tip_ang=Vector2.ZERO
+var tip_spin=Vector2.ZERO
+var hat_last=Vector3.INF
+var hat_vel=Vector3.ZERO
+var hat_now=0.0
+
+func update_hat(game,k):
+	var g=gear_nodes[k]
+	var flop:Node3D=g.flop
+	if not flop.is_inside_tree(): return
+	var dt=clampf(game.now-hat_now,0.0,.05)
+	hat_now=game.now
+	var at=flop.global_position
+	if dt<=0.: return
+	if hat_last==Vector3.INF or at.distance_squared_to(hat_last)>1.:
+		hat_last=at
+		hat_vel=Vector3.ZERO
+		return
+	var vel=(at-hat_last)/dt
+	var acc=((vel-hat_vel)/dt).limit_length(60.0)
+	hat_last=at
+	hat_vel=vel
+	# Felt acceleration (with gravity) in the hat's own frame: the top leans against it.
+	var felt=g.hat.global_basis.orthonormalized().inverse()*(acc+Vector3(0,9.8,0))
+	var goal=Vector2(clampf(felt.z*.048,-.5,.87),clampf(-felt.x*.055,-.96,.96))
+	for n in 2:
+		var h=dt*.5
+		hat_spin+=(-(hat_ang-goal)*90.0-hat_spin*5.5)*h
+		hat_ang+=hat_spin*h
+		tip_spin+=(-(tip_ang-goal*1.2-hat_spin*.05)*150.0-tip_spin*4.5)*h
+		tip_ang+=tip_spin*h
+	hat_ang=hat_ang.clamp(Vector2(-1,-1),Vector2(1,1))
+	tip_ang=tip_ang.clamp(Vector2(-1.1,-1.1),Vector2(1.1,1.1))
+	flop.basis=Basis.from_euler(Vector3(flop.get_meta("rest")+hat_ang.x,0,flop.get_meta("rest_z",0.0)+hat_ang.y))
+	g.tip.basis=Basis.from_euler(Vector3(tip_ang.x-hat_ang.x*.3,0,tip_ang.y-hat_ang.y*.3))
+
+# A punch to the face: the first knocks half a lens out, the second smashes the glasses.
+# Where the drawn mouth is and which way the face points: [point, forward], or null.
+func mouth_at(a):
+	if custom or concealed: return null
+	var parts=faces[a.profile.model_index]
+	var m:Node3D=parts.mouth
+	if not m or not m.is_inside_tree(): return null
+	var fwd=(parts.Face.global_basis*Vector3.BACK).normalized()
+	return [m.global_position+fwd*.05,fwd]
+
+func glasses_hit(a):
+	if not "glasses" in gear or glasses_state>=2: return
+	var g=gear_nodes[a.profile.model_index]
+	glasses_state+=1
+	if glasses_state==1: drop(g.shard,a,1.0)
+	else:
+		for m in g.glasses.get_children():
+			if not m.top_level: drop(m,a,1.6)
+
+func drop(m:Node3D,a,force:float):
+	var at=m.global_transform
+	m.top_level=true
+	m.global_transform=at
+	var back=-B.xyz(a.dir,0)
+	var out=Vector3(randf_range(-1,1),randf_range(.6,1.6),randf_range(-1,1))
+	debris.append({node=m,vel=(back*1.2+out)*force*randf_range(.8,1.3),spin=Vector3(randf_range(-14,14),randf_range(-14,14),randf_range(-14,14)),life=3.5})
+
+func update_glasses(game,k):
+	if game.phase=="intro" and glasses_state>0:
+		glasses_state=0
+		debris.clear()
+		for m in gear_nodes[k].glasses.get_children():
+			m.top_level=false
+			m.transform=m.get_meta("home")
+			m.visible=true
+	var dt=1.0/60.0
+	for d in debris:
+		if d.life<=0: continue
+		d.life-=dt
+		var m:Node3D=d.node
+		var t=m.global_transform
+		d.vel.y-=9.8*dt
+		t.origin+=d.vel*dt
+		if t.origin.y<.015:
+			t.origin.y=.015
+			d.vel=Vector3(d.vel.x*.5,-d.vel.y*.3,d.vel.z*.5)
+			d.spin*=.5
+		t.basis=Basis.from_euler(d.spin*dt)*t.basis
+		m.global_transform=t.orthonormalized()
+		if d.life<=0: m.visible=false
 var bodies=[]
 var shorts=[]
 var faces=[]
 var boots=[]
 var socks=[]
 var gloves=[]
+var wraps=[]
+var silk:Node3D
+var silk_speed=Vector3.ZERO
+
+func dress_hands(a):
+	var on="wraps" in gear
+	for j in 2:
+		var hand=wraps[j]
+		for part in gloves[j].get_children():
+			part.visible=on if part==hand else not on
+		if on:
+			hand.material_override.set_shader_parameter("saturation",minf(1.,a.wrap_hits[j]*.145))
 var shells=[]
 var loaded_pad=[false,false]
 var elbows=[Vector3.ZERO,Vector3.ZERO]
 var hull=Transform3D.IDENTITY
 var hull_kind=0
 var concealed=false
-const HEIGHTS=[1.49,1.22,1.39,1.53]
-const RADII=[.449,.47,.55,.49]
-const TOP_RADII=[.449,.475,.455,.51]
+const HEIGHTS=[1.49,1.22,1.39,1.53,1.49]
+const RADII=[.449,.47,.55,.49,.45]
+const TOP_RADII=[.449,.475,.455,.51,.43]
 const WINTER_ATLAS=preload("res://ogre_winter_atlas.png")
 const WINTER_HAT_SHADER=preload("res://winter_hat.gdshader")
 var winter_hat_white:ShaderMaterial
@@ -140,7 +248,7 @@ func limb(is_arm,geo):
 	node.mesh=geo
 	node.custom_aabb=AABB(Vector3(-16,-4,-16),Vector3(32,14,32))
 	scene.add_child(node)
-	node.set_instance_shader_parameter("arm",is_arm)
+	node.set_instance_shader_parameter("arm",1.0 if is_arm else 0.0)
 	return node
 
 const EYE_SHADER=preload("res://eye.gdshader")
@@ -149,7 +257,7 @@ static var ball:SphereMesh
 const LID_SHADER=preload("res://lid.gdshader")
 const PUPIL_SHADER=preload("res://pupil.gdshader")
 # Eyelid skin per model: sausage, pickle, squash, shawarma.
-const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.92,.74,.48)]
+const LID_SKIN=[Color(.68,.26,.17),Color(.36,.55,.18),Color(.25,.4,.16),Color(.92,.74,.48),Color(.76,.60,.31)]
 # Live expression per eye, eased toward the target each frame:
 # upper lid closure, its tilt, lower lid closure, brow lift, brow angle.
 var expr=[[.2,0.0,0.0,0.0,-.06,0.0],[.2,0.0,0.0,0.0,-.06,0.0]]
@@ -471,11 +579,35 @@ func add_shawarma(pack,i):
 	rename_tag(trunks,"P%dK0"%i,tag)
 	pack.find_child("ShortsP%dK0"%i,true,false).get_parent().add_child(trunks)
 
+func add_corn(pack,i):
+	var tag="P%dK4"%i
+	var src="P%dK0"%i
+	var sausage=pack.find_child(src,true,false)
+	var body=preload("res://corn.glb").instantiate()
+	body.name=tag
+	sausage.get_parent().add_child(body)
+	silk=body.get_node("Silk")
+	for mesh in body.get_children():
+		if mesh is MeshInstance3D:
+			mesh.mesh.surface_get_material(0).vertex_color_use_as_albedo=true
+	var face=sausage.find_child("Face"+src,true,false).duplicate()
+	rename_tag(face,src,tag)
+	face.position.z+=.003
+	body.add_child(face)
+	var ribbon=Node3D.new()
+	ribbon.name="Ribbon"+tag
+	body.add_child(ribbon)
+	var shorts_src=pack.find_child("Shorts"+src,true,false)
+	var trunks=shorts_src.duplicate()
+	rename_tag(trunks,src,tag)
+	shorts_src.get_parent().add_child(trunks)
+
 func _init(pack,i,geo):
 	id=i
 	scene=pack
 	add_shawarma(pack,i)
-	for k in 4:
+	add_corn(pack,i)
+	for k in 5:
 		var tag="P%dK%d"%[i,k]
 		var body=pack.find_child(tag,true,false)
 		bodies.append(body)
@@ -517,20 +649,24 @@ func _init(pack,i,geo):
 		if k==3 and not hide_best: hide_best=body.find_child("BodyMesh",true,false)
 		if hide_best:
 			var rim_mat=hide_best.get_active_material(0).duplicate()
-			if k==3:
-				# Shawarma: the face is the flatbread, not the foil.
+			if k in [3,4]:
 				rim_mat=StandardMaterial3D.new()
-				rim_mat.albedo_color=Color(.86,.66,.4)
+				rim_mat.albedo_color=Color(.86,.66,.4) if k==3 else Color("c49954")
 				rim_mat.roughness=.85
 			parts.rim.material_override=rim_mat
 			parts.upperlip.material_override=rim_mat
-			swell_upper_lip(hide_best,parts.mouth,body)
+			if k!=4: swell_upper_lip(hide_best,parts.mouth,body)
 			for m in parts.mouth.get_children():
 				if m is MeshInstance3D and m.material_override==parts.lipmat: set_mouth_box(m)
 		# Lids and arms wear the body's own skin texture.
 		var body_tex:Texture2D=preload("res://shawarma_limb.png")
 		var body_tint=Color.WHITE
-		if k!=3 and hide_best:
+		if k==4:
+			body_tex=GradientTexture1D.new()
+			body_tex.gradient=Gradient.new()
+			body_tex.gradient.colors=PackedColorArray([Color.WHITE,Color.WHITE])
+			body_tint=Color("c49954")
+		elif k!=3 and hide_best:
 			var bm=hide_best.get_active_material(0)
 			if bm is BaseMaterial3D and bm.albedo_texture:
 				body_tex=bm.albedo_texture
@@ -545,6 +681,13 @@ func _init(pack,i,geo):
 			lm.set_shader_parameter("skin_tint",body_tint)
 			lm.set_shader_parameter("use_tex",true)
 		faces.append(parts)
+		if k==2:
+			# No antlers on the squash (Artem, 2026-12-22): the wide pieces above his head.
+			for m in body.get_children():
+				if m is MeshInstance3D and m.mesh:
+					var box=Gear.rel(m,body)*m.get_aabb()
+					if box.size.x>1.1 and box.position.y>1.5: m.visible=false
+		gear_nodes.append(Gear.build(body,parts,k))
 		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
 		var base=skin.get_child(0).mesh.surface_get_material(0)
@@ -558,6 +701,7 @@ func _init(pack,i,geo):
 		boots.append(pack.find_child("Boot%d%d"%[i,j],true,false))
 		gloves.append(pack.find_child("Glove%d%d"%[i,j],true,false))
 		upgrade_glove(gloves[-1],j)
+		wraps.append(preload("res://handwraps.gd").install(gloves[-1],j))
 		arms.append(limb(true,geo))
 		legs.append(limb(false,geo))
 	stars=pack.find_child("Stars",true,false)
@@ -662,7 +806,7 @@ func fly_birds(dazed,leave):
 # face details and boots stay out (the blob shadow covers the feet).
 func shadow_casters(detail=true):
 	var parts=[]
-	for k in 4:
+	for k in bodies.size():
 		parts+=bodies[k].get_children()
 		parts.append(shorts[k])
 		parts+=shorts[k].find_children("*","GeometryInstance3D",true,false)
@@ -950,7 +1094,7 @@ func select(data):
 	if data.model:
 		custom=Actor.new()
 		custom.setup(scene,data)
-	for k in 4:
+	for k in bodies.size():
 		bodies[k].visible=not custom and k==data.model_index
 		shorts[k].visible=bodies[k].visible
 	for part in arms+legs+boots+gloves: part.visible=not custom
@@ -958,7 +1102,7 @@ func select(data):
 	if not custom:
 		for part in arms+legs:
 			part.material_override=skins[data.model_index]
-			part.set_instance_shader_parameter("arm",part in arms)
+			part.set_instance_shader_parameter("arm",1.0 if part in arms else 0.0)
 
 func show_in_lobby(hidden):
 	if concealed==hidden: return
@@ -1333,6 +1477,9 @@ func draw(a,game,jaw):
 	# Pulling the wig on presses him down a little.
 	var squash=.1*sin(PI*B.sat((pick-B.PICK[2]-.1)/(B.PICK[4]-B.PICK[2]-.1))) if pick>=B.PICK[2] else 0.0
 	var drop=.25*kn+.17*hg+.29*slump+squash
+	# Sat down against the ropes after the whirl: hips on the canvas, legs out in a V.
+	var st=B.curve(a.sit)
+	drop+=.6*st
 	var rn=a.rope_n*hg
 	shadow.position=B.xyz(base+fd*fall*.85,ground+.007)
 	shadow.scale.x=(1+.8*fall)/(1+.22*(a.lift-ground))
@@ -1344,6 +1491,7 @@ func draw(a,game,jaw):
 	if custom:
 		custom.update(a,game.phase=="pause")
 		return
+	dress_hands(a)
 	var body=bodies[k]
 	var f=faces[k]
 	var face=atan2(d.x,d.y)
@@ -1364,8 +1512,9 @@ func draw(a,game,jaw):
 	if a.defeat>0: shake+=sin(now*4.5)*.13*a.defeat   # shaking his head: not happy
 	if a.deny>0: shake+=sin(now*7.5)*.12*a.deny
 	if a.groin>0: shake+=sin(now*31)*.035*a.groin+(sin(now*5.5)*.12*a.groin if a.foul_hard else 0.0)
+	if a.head_shake>0: shake+=sin(now*6.2)*.42*a.head_shake   # clearing his head, big slow shakes
 	if a.stagger>0: shake+=sin(now*11)*.26*B.sat(a.stagger/.4)*B.sat((a.STAGGER_KNEE-a.stagger)/.5 if a.stagger_kind==0 else 1.0)
-	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.062*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
+	var angle=face-d.x*(.89 if game.phase=="intro" else .48)+.13*a.gait*sin(a.walk)+a.tilt+turn+shake+yaw
 	var hip_yaw=face-.68+yaw+turn*.55+.08*a.gait*sin(a.walk+.6)
 	hip_yaw+=.34*(a.hip_drive-a.shoulder_drive)+.075*a.windup
 	body.position=B.xyz(base,lerpf(a.y-drop,.454,pelvis if back else fall)+a.lift+pop)
@@ -1383,6 +1532,7 @@ func draw(a,game,jaw):
 	if suspended:
 		angle=lerp_angle(angle,atan2(-fd.x,-fd.y)+.08,brace)
 		lean=lerpf(lean,-.17+.77*bow+.14*sin(PI*rise),brace)
+	if st>0: lean=lerpf(lean,-.08+.03*sin(now*1.2),st)   # slumped back on the ropes
 	var slip=a.slip*(1-fall)*(1-brace)
 	body.basis=Basis(Vector3.FORWARD,-.38*recoil)*Basis.from_euler(Vector3(d.y*lean*.84+slip.y+rn.y*.34,angle,-d.x*lean*.84-slip.x-rn.x*.34),EULER_ORDER_ZXY)
 	if fall:
@@ -1472,7 +1622,7 @@ func draw(a,game,jaw):
 	# Expressions from Artem's sheet: fighting, surprised, confident smirk, shouting, exhausted.
 	var dt=clampf(now-expr_time,0.0,.1)
 	expr_time=now
-	var fighting=game.phase in ["fight","intro","count","down","break","foul","sick"]
+	var fighting=game.phase in ["fight","intro","count","down","break","foul","sick","whirl"]
 	var angry=B.sat((.55 if fighting else .25)+.3*a.guard+.5*a.ext)
 	var tired=B.sat(1.15*fatigue-.2+a.defeat+.8*kn+.6*hg+.7*bow+B.sat(a.stagger*2.0))
 	var smug=B.sat(maxf(1.0-(now-a.last_hit-.2)/1.1 if now>=a.last_hit else 0.0,maxf(a.victory,a.deny)))*(1-pain)
@@ -1483,6 +1633,12 @@ func draw(a,game,jaw):
 	if a.received==0:
 		if teeth_lost or loose.size(): restore_tooth()
 		knock=[0.0,0.0,0.0]
+	if k==4:
+		# Damp the silk at its roots as the fighter changes direction or takes a punch.
+		var target=Vector3(-.085*a.vel.dot(d)+.21*pain,.24*turn,.08*a.gait*sin(a.walk)-.26*shake+.07*sin(now*3.1))
+		for step in 4:
+			silk_speed+=((target-silk.rotation)*145.0-silk_speed*13.0)*dt*.25
+			silk.rotation+=silk_speed*dt*.25
 	var lip_hurt=maxf(B.sat((a.received-5)/7.0)*injury,knock[2])
 	# White inside once the mouth opens (Artem); the shut line stays dark. No bruises on the mouth.
 	if open_smooth>.62: inside_on=true
@@ -1498,6 +1654,20 @@ func draw(a,game,jaw):
 	fly_tooth(dt)
 	hull=body.transform
 	if k==1: update_wig(a,game)
+	var kit=gear_nodes[k]
+	if "glasses" in gear and kit.style!=glasses_style:
+		debris.clear()
+		glasses_state=0
+		kit.glasses.free()
+		kit.merge(Gear.eyewear(body,f,k,glasses_style),true)
+	for id in ["glasses","stubble","hat"]: gear_nodes[k][id].visible=id in gear and not k in Gear.NOT_ON.get(id,[])
+	if "glasses" in gear: update_glasses(game,k)
+	var hatted=gear_nodes[k].hat.visible
+	if hatted: update_hat(game,k)
+	else: hat_last=Vector3.INF
+	for m in gear_nodes[k].band: m.visible=not hatted
+	# The hat goes on instead of the pickle's wig (a wig knocked off in flight stays as it is).
+	if k==1 and "hat" in gear and not wig.top_level: wig.visible=false
 	hull_kind=k
 	for j in 2:
 		var s=2*j-1
@@ -1594,6 +1764,9 @@ func draw(a,game,jaw):
 			# Front foot planted ahead, back knee on the canvas with the toes behind.
 			var kf=B.xyz(base+d*.46-side*s*.22,0) if j else B.xyz(base-d*.62-side*s*.215,0)
 			foot=foot.lerp(kf,kn)
+		if st>0:
+			var across=a.sit_n.orthogonal()
+			foot=foot.lerp(B.xyz(a.pos-a.sit_n*.95+across*s*.55,.09),st)
 		if back:
 			var out_dir=B.xyz(leg_side*s,0)
 			foot+=out_dir*maxf(0,.155-(foot-B.xyz(base,0)).dot(out_dir))
@@ -1612,16 +1785,21 @@ func draw(a,game,jaw):
 			var roll=boots[j].rotation.z*(1.0-kn)
 			boots[j].rotation=Vector3(boots[j].rotation.x*(1.0-kn)+pitch,heading,roll)
 			foot.y+=.274*sin(pitch)-.038*sin(2*pitch)
+		if st>0:
+			# Heels on the canvas, toes up and turned out.
+			var r=boots[j].rotation
+			boots[j].rotation=Vector3(lerpf(r.x,-1.15,st),lerp_angle(r.y,atan2(-a.sit_n.x,-a.sit_n.y)+s*.45,st),r.z*(1-st))
 		boots[j].position=foot
 		var hip=B.xyz(base+Vector2(cos(hip_yaw),-sin(hip_yaw))*.205*s,lerpf(a.y-.106-drop,.34,pelvis if back else fall)+a.lift+pop)
 		if back:
 			hip=hip.lerp(B.xyz(base-fd*.19+leg_side*s*.215,.32),B.curve(u/.73))
 		elif a.face_down:
 			hip=hip.lerp(B.xyz(base+fd*.28-fd.orthogonal()*s*.2,.3),fall)
+		if st>0: hip=hip.lerp(B.xyz(a.pos-a.sit_n*.08+a.sit_n.orthogonal()*s*.2,.3),st)
 		var ankle=foot+boots[j].basis*Vector3(0,.255,-.035)
 		# Upright, the leg starts just inside the shorts hem: a thigh from up in the body
 		# swung through the sides of the shorts on long strides.
-		var upright=(1.0-fall)*(1.0-kn)*(0.0 if back or suspended else 1.0)
+		var upright=(1.0-fall)*(1.0-kn)*(1.0-st)*(0.0 if back or suspended else 1.0)
 		if upright>0.0:
 			var hem_y=a.y-.5-drop+a.lift+pop
 			var leg_top=maxf(hem_y+.1,ankle.y+.12)
@@ -1634,6 +1812,7 @@ func draw(a,game,jaw):
 			knee=hip.lerp(ankle,.53)+bend_axis*fold+Vector3.UP*.028*(1-sole_turn)
 			knee+=B.xyz(fd*.26,.56)*kick
 		if suspended: knee+=B.xyz(-fd*.21,.045)*slump
+		if st>0: knee=knee.lerp(hip.lerp(ankle,.5)+Vector3.UP*.13,st)
 		if kn: knee=knee.lerp(B.xyz(base+d*.48-side*s*.22,.50) if j else B.xyz(base-d*.012-side*s*.215,.04),kn)
 		deform(legs[j],hip,hip.lerp(knee,.38),knee,ankle)
 		loose_shoe(a,j)
@@ -1744,6 +1923,7 @@ func draw(a,game,jaw):
 		var inside=spun(B.xyz(base+d*a.bend*.4+fd*fall*.58,shoulder.y-.055),base,yaw)
 		elbows[j]=elbow
 		deform(arms[j],shoulder.lerp(inside,.44),shoulder.lerp(inside,-.105),elbow,glove-aim*.17)
+		arms[j].set_instance_shader_parameter("arm",1.0+a.profile.brawn)
 		gloves[j].position=glove
 		# Solve both wrists as left hands, then reflect the right across the fighter's midline.
 		var lateral=hand_frame.z
