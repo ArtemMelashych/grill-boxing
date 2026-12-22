@@ -24,6 +24,27 @@ static func rel(node:Node3D,top:Node3D) -> Transform3D:
 		n=n.get_parent()
 	return t
 
+# The yellow wrap, piping and embroidery have different names on P0 and P1.
+# Remove them before warm-up, which would otherwise unhide obsolete parts.
+static func tie_bandana(body,parts):
+	for m in body.get_children():
+		if m is MeshInstance3D:
+			var bounds=rel(m,body)*m.get_aabb()
+			if bounds.position.y>1.37 and bounds.end.y<1.61 and bounds.size.x>.8:
+				m.free()
+	parts.Ribbon.free()
+	var cloth=preload("res://bandana.glb").instantiate()
+	var cotton=StandardMaterial3D.new()
+	cotton.albedo_texture=preload("res://paisley.svg")
+	cotton.roughness=.88
+	cotton.cull_mode=BaseMaterial3D.CULL_DISABLED
+	for piece in cloth.get_children():
+		piece.material_override=cotton
+		piece.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(cloth)
+	parts.Ribbon=cloth.get_node("Ties")
+	parts.kerchief=cloth
+
 const STYLES=["ВАЙФАРЕРЫ","АВИАТОРЫ","КРУГЛЫЕ"]
 const FRAME_PRICES=[1500,2000,4000]
 
@@ -247,6 +268,7 @@ static func build(body:Node3D,parts:Dictionary,k:int) -> Dictionary:
 			var box=rel(m,body)*m.get_aabb()
 			if box.size.y<.25 and box.position.y>fit[0]-.3 and box.end.y<fit[0]+.12: band.append(m)
 	if parts.get("Ribbon"): band.append(parts.Ribbon)
+	if k==2: band=[parts.kerchief]
 	if k==4: band=[body.get_node("Silk")]
 	out.band=band
 	return out

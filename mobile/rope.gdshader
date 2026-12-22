@@ -1,16 +1,13 @@
 shader_type spatial;
-uniform vec3 dye : source_color;
-uniform float edge;
-uniform float along;
-uniform float pressure;
-uniform float sag;
-uniform float center;
 void vertex(){
+	float along=INSTANCE_CUSTOM.w;
+	float center=INSTANCE_CUSTOM.z;
+	VERTEX.y*=along;
 	float x=VERTEX.y;
 	float w=x<center?(along+x)/(along+center):(along-x)/(along-center);
-	VERTEX.z+=edge*w*pressure;
-	VERTEX.x-=w*sag;
+	VERTEX.z+=w*INSTANCE_CUSTOM.x;
+	VERTEX.x-=w*INSTANCE_CUSTOM.y;
 }
 void fragment(){
-	ALBEDO=dye;
+	ALBEDO=COLOR.rgb;
 }

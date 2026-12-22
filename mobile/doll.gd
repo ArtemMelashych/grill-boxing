@@ -112,6 +112,7 @@ func dress_hands(a):
 	for j in 2:
 		var hand=wraps[j]
 		for part in gloves[j].get_children():
+			if part is GeometryInstance3D and part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: continue
 			part.visible=on if part==hand else not on
 		if on:
 			hand.material_override.set_shader_parameter("saturation",minf(1.,a.wrap_hits[j]*.145))
@@ -687,6 +688,7 @@ func _init(pack,i,geo):
 				if m is MeshInstance3D and m.mesh:
 					var box=Gear.rel(m,body)*m.get_aabb()
 					if box.size.x>1.1 and box.position.y>1.5: m.visible=false
+			Gear.tie_bandana(body,parts)
 		gear_nodes.append(Gear.build(body,parts,k))
 		var skin=pack.find_child("Skin"+str(mini(k,2)),true,false)
 		skin.hide()
@@ -802,9 +804,35 @@ func fly_birds(dazed,leave):
 		bd.node.rotation=Vector3(-.5*minf(go*3.0,1.0),-bd.ang+minf(go*3.0,1.0)*PI*.5,0)
 		bd.node.visible=go<2.5
 
+# Mobile shadows follow the real joints but skip the individual bumps, hairs,
+# kernels and stitches, which would flicker at shadow-map resolution.
+static func shadow_shape(parent_node,center:Vector3,radius:float,height:float):
+	var part=MeshInstance3D.new()
+	var shape=CapsuleMesh.new()
+	shape.height=height
+	shape.radius=radius
+	shape.radial_segments=14
+	shape.rings=4
+	part.mesh=shape
+	part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	part.position=center
+	parent_node.add_child(part)
+
+func mobile_shadows():
+	for k in bodies.size():
+		var height=[1.92,1.65,1.86,1.94,1.94][k]
+		shadow_shape(bodies[k],Vector3(0,height*.5,0),RADII[k]*.94,height)
+	# The wig can leave the head, so its shadow travels with it.
+	shadow_shape(wig,Vector3(0,.63,0),.82,1.68)
+	for glove in gloves: shadow_shape(glove,Vector3(0,0,.03),.226,.46)
+
 # The shadow pass costs a draw per caster: only the big moving shapes are worth it,
 # face details and boots stay out (the blob shadow covers the feet).
-func shadow_casters(detail=true):
+func shadow_casters(detail=true,phone=false):
+	if phone:
+		for part in arms:
+			part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if detail else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
 	var parts=[]
 	for k in bodies.size():
 		parts+=bodies[k].get_children()

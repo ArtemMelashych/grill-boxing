@@ -19,6 +19,7 @@ var crowds_by_mesh=[]
 var outside
 var last_fans=-1.0
 var ropes=[]
+var strands=MultiMesh.new()
 var low=false
 # Phones (apps and phone browsers) skip the HD extras that cost the most per pixel: 2x MSAA
 # roughly doubled the frame time and the wider shadow blur adds more. Desktops keep both.
@@ -46,6 +47,7 @@ var puke_draw:MultiMeshInstance3D
 var chunk_draw:MultiMeshInstance3D
 var puddle_draw:MultiMeshInstance3D
 var puke_alive=false
+var puke_started=false
 var puke_owed=[0.0,0.0]
 var puke_round=-1
 var puke_next=0
@@ -110,7 +112,13 @@ func _ready():
 	geo.cap_bottom=false
 	for i in 2: dolls.append(Doll.new(stage,i,geo))
 	for m in stage.find_children("*","GeometryInstance3D",true,false): m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for d in dolls: d.shadow_casters()
+	if phone:
+		for d in dolls: d.mobile_shadows()
+		# Split the referee's shadow at the same hinge as his skinned roll.
+		for part in referee.find_children("*Roll","MeshInstance3D",true,false):
+			part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Doll.shadow_shape(referee,Vector3(-.06,.7,-.07),.51,1.08)
+		Doll.shadow_shape(referee_motion.hinge,Vector3(-.06,.6,-.07),.53,1.46)
 	for i in 21:
 		var n=stage.find_child("Fan"+str(i),true,false)
 		n.position.z-=2.21
@@ -120,31 +128,7 @@ func _ready():
 		for m in n.find_children("*","MeshInstance3D",true,false): m.cast_shadow=0
 	batch_fans()
 	outside=stage.get_node("Outside")
-	for axis in 2:
-		for s in [-1,1]:
-			var r={axis=axis,s=s,speed=0.0,bend=0.0,sag=0.0,sag_speed=0.0,at=0.0,mats=[]}
-			var half=2.57 if axis==0 else 4.66
-			for i in 4:
-				var rope=MeshInstance3D.new()
-				var mesh=CylinderMesh.new()
-				mesh.top_radius=B.ROPE_RADIUS
-				mesh.bottom_radius=B.ROPE_RADIUS
-				mesh.radial_segments=8
-				mesh.rings=15
-				mesh.height=half*2
-				rope.mesh=mesh
-				rope.position=Vector3(B.ROPE.x*s if axis==0 else 0.0,B.ROPE_LOW+i*B.ROPE_STEP,B.ROPE.y*s if axis else 0.0)
-				rope.basis=Basis(Vector3.UP,PI/2 if axis==0 else 0.0)*Basis(Vector3.BACK,PI/2)
-				var mat=ShaderMaterial.new()
-				mat.shader=preload("res://rope.gdshader")
-				mat.set_shader_parameter("dye",Color(["da2423","276dce","ffffff","df2721"][i]))
-				mat.set_shader_parameter("along",half)
-				mat.set_shader_parameter("edge",float(s))
-				rope.material_override=mat
-				rope.cast_shadow=0
-				add_child(rope)
-				r.mats.append(mat)
-			ropes.append(r)
+	build_ropes()
 	var ball=SphereMesh.new()
 	ball.radial_segments=6
 	ball.rings=3
@@ -167,6 +151,41 @@ func _ready():
 	build_puke()
 	build_smoke()
 	quality(false)
+
+# One instanced draw for all sixteen ropes. Deflection is still independent
+# per strand, in metres in its own local frame.
+func build_ropes():
+	var mesh=CylinderMesh.new()
+	mesh.top_radius=B.ROPE_RADIUS
+	mesh.bottom_radius=B.ROPE_RADIUS
+	mesh.radial_segments=8
+	mesh.rings=15
+	mesh.height=2.
+	var draw=MultiMeshInstance3D.new()
+	strands.transform_format=MultiMesh.TRANSFORM_3D
+	strands.use_colors=true
+	strands.use_custom_data=true
+	strands.mesh=mesh
+	strands.instance_count=16
+	strands.custom_aabb=AABB(Vector3(-6,-1,-4),Vector3(12,5,8))
+	draw.multimesh=strands
+	draw.cast_shadow=0
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://rope.gdshader")
+	draw.material_override=mat
+	add_child(draw)
+	for axis in 2:
+		for s in [-1,1]:
+			var r={axis=axis,s=s,speed=0.0,bend=0.0,sag=0.0,sag_speed=0.0,at=0.0,first=ropes.size()*4}
+			var half=2.57 if axis==0 else 4.66
+			var axes=Basis(Vector3.UP,PI/2 if axis==0 else 0.0)*Basis(Vector3.BACK,PI/2)
+			for i in 4:
+				var pos=Vector3(B.ROPE.x*s if axis==0 else 0.0,B.ROPE_LOW+i*B.ROPE_STEP,B.ROPE.y*s if axis else 0.0)
+				strands.set_instance_transform(r.first+i,Transform3D(axes,pos))
+				# (Instance colours reach the shader as they are: linear, as a source_color uniform was.)
+				strands.set_instance_color(r.first+i,Color(["da2423","276dce","ffffff","df2721"][i]).srgb_to_linear())
+				strands.set_instance_custom_data(r.first+i,Color(0,0,0,half))
+			ropes.append(r)
 
 # Darken the canvas toward the corners so the centre reads as a pool of overhead light.
 # One multiplied quad instead of a spot light: the Compatibility renderer would redraw every lit object for it.
@@ -242,7 +261,7 @@ func online_budget(online,phase,dt):
 	var fps=budget_frames/budget_elapsed
 	budget_elapsed=0.0
 	budget_frames=0
-	slow_windows=slow_windows+1 if fps<53 else 0
+	slow_windows=slow_windows+1 if fps<(57.5 if phone else 53.) else 0
 	stable_windows=stable_windows+1 if fps>=59 else 0
 	var before=budget_level
 	if slow_windows>=2 and budget_level<2:
@@ -272,7 +291,7 @@ func quality(enabled):
 	rim.light_energy=.38 if not low else .27
 	world_env.ambient_light_color=Color("aab8d2") if not low else Color("c4b8a5")
 	world_env.ambient_light_energy=.29 if not low else .22
-	for d in dolls: d.shadow_casters(not low and budget_level<2)
+	for d in dolls: d.shadow_casters(not low and budget_level<2,phone)
 	refresh_crowd()
 	resize()
 
@@ -293,14 +312,27 @@ func resize():
 	var bg=camera.get_node("Backdrop")
 	var height=90*tan(deg_to_rad(camera.fov)*.5)
 	var ratio=bg.material_override.albedo_texture.get_size().aspect()
-	var w=maxf(height*ratio,height*get_viewport().get_visible_rect().size.aspect())
+	var w=maxf(height*ratio,height*maxi(1,size.x)/maxi(1,size.y))
 	bg.mesh.size=Vector2(w,w/ratio)
 	var pixels=maxf(1,size.x*size.y)
+	if phone and get_viewport() is SubViewport:
+		# Small phone windows can afford extra coverage for thin lines. At large
+		# resolutions cap the actual fragment count, not the size of the HUD.
+		get_viewport().size=mobile_size(size,low,budget_level)
+		get_viewport().mesh_lod_threshold=1.35 if not low and budget_level==0 else 1.8
+		return
 	# A slight bilinear upscale softens the 3D image without filtering the HUD.
 	# Artem wants the picture a little soft: never above 85 %, and 15 % under the pixel budget.
 	var scale_limit=(.9 if low else .85)*[1.0,.90,.80][budget_level]
 	var pixel_budget=570000.0 if low else (1030000.0 if phone else 1320000.0)
 	get_viewport().scaling_3d_scale=clampf(.85*sqrt(pixel_budget*[1.0,.78,.62][budget_level]/pixels),.42,scale_limit)
+
+static func mobile_size(size:Vector2i,economy:bool,level:int)->Vector2i:
+	var pixels=maxf(1,size.x*size.y)
+	var budget=(440000. if economy else 744000.)*[1.,.79,.62][level]
+	var limit=([1.,.92,.84] if economy else [1.22,1.08,.96])[level]
+	var scale=minf(limit,sqrt(budget/pixels))
+	return Vector2i((Vector2(size)*scale).round()).maxi(2)
 
 func fx(kind,b,strong):
 	if kind!="hit": return
@@ -589,8 +621,14 @@ func splash(at:Vector3,push:Vector3,sound,loud:float):
 	sound.fx("squelch",randf_range(.85,1.15),-14.0+6.0*loud)
 
 func update_puke(game,dt,sound):
+	# Don't clear 438 inactive instances on every menu frame or scan an
+	# untouched pool during the bout. A landed chunk/lobe stays visible.
+	if not puke_started and game.pair[0].retch<=.25 and game.pair[1].retch<=.25:
+		puke_round=game.round_no
+		return
 	# It stays on the canvas to the end of the bout: cleared only for a new one.
 	if game.phase=="intro" or game.round_no<puke_round:
+		puke_started=false
 		for d in lobes: d.on=false
 		for q in puke: q.life=0.0
 		for c in chunks: c.life=0.0
@@ -598,6 +636,7 @@ func update_puke(game,dt,sound):
 	puke_round=game.round_no
 	for p in game.pair:
 		if p.retch>.25 and p.sick>.5 and dt<.2:
+			puke_started=true
 			# Pours out under him in a thick stream; harder heaves, a heavier gush.
 			puke_owed[p.id]+=dt*(110.0 if low else 240.0)*p.retch
 			var fd=B.xyz(p.dir,0)
@@ -784,7 +823,8 @@ func update(game,dt,sound):
 	referee.visible=show_ref
 	# Cut away foreground ropes and posts in the showroom only. The closest
 	# rope is 2.57 m from the centre, beyond even an extended glove.
-	camera.near=4.48 if shop_preview else .05
+	# Keep more depth precision for close layers of fabric and details on faces.
+	camera.near=4.48 if shop_preview else .45
 	if shop_preview:
 		var yaw=.53-shop_angle
 		var orbit=Vector3(sin(yaw),.065,cos(yaw)).normalized()
@@ -870,6 +910,15 @@ func update_ropes(game,dt):
 				r.at=p.rope_at[hand_id] if p.rope_push[hand_id]>0.0 else (p.pos.y if r.axis==0 else -p.pos.x)
 		var span=B.ROPE[1-r.axis]
 		r.at=clampf(r.at,.01-span,span-.01)
+		# A resting side needs neither integration nor twelve shader updates.
+		# Settle the very last sub-pixel oscillation once, including on the GPU.
+		if not hanging and load_force==0. and weight==0.:
+			if r.bend==0. and r.sag==0. and r.speed==0. and r.sag_speed==0.: continue
+			if maxf(absf(r.bend),absf(r.sag))<.0001 and maxf(absf(r.speed),absf(r.sag_speed))<.001:
+				r.bend=0.
+				r.sag=0.
+				r.speed=0.
+				r.sag_speed=0.
 		var elapsed=minf(dt,.1) if game.phase!="pause" else 0.0
 		while elapsed>0:
 			var step=minf(elapsed,B.DT)
@@ -880,8 +929,6 @@ func update_ropes(game,dt):
 			elapsed-=step
 		if hanging: hanging.rope_deflection=Vector2(r.bend,r.sag)
 		for index in 4:
-			var mat=r.mats[index]
 			var load_ratio=B.ROPE_LOAD[index]
-			mat.set_shader_parameter("pressure",r.bend*lerpf(1,load_ratio,B.sat(r.sag*6)))
-			mat.set_shader_parameter("sag",r.sag*load_ratio)
-			mat.set_shader_parameter("center",r.at)
+			var push=r.s*r.bend*lerpf(1,load_ratio,B.sat(r.sag*6))
+			strands.set_instance_custom_data(r.first+index,Color(push,r.sag*load_ratio,r.at,span))

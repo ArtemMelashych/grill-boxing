@@ -20,6 +20,9 @@ var app
 var frames=0
 var begin_us=0
 var acc=0.0
+var ring_ms=0.0
+var intervals=[]
+var previous_us=0
 var n=0
 var draws=0.0
 var worst=0.0
@@ -42,16 +45,29 @@ func frame_done():
 		worst_at=frames
 
 func sample():
+	if previous_us: intervals.append((begin_us-previous_us)/1000.)
+	previous_us=begin_us
 	acc+=RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid())
+	if app.ring_view:
+		ring_ms+=RenderingServer.viewport_get_measured_render_time_gpu(app.ring_view.get_viewport_rid())
 	draws=maxf(draws,Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	n+=1
 
 func finish(name):
-	results[name]={"ms":acc/n,"draws":draws,"worst":worst,"at":worst_at}
+	var fps=1000.*intervals.size()/intervals.reduce(func(a,b):return a+b,0.)
+	intervals.sort()
+	print("%s: %.2f fps, p95 %.2f ms, p99 %.2f ms, GPU ring %.2f + output %.2f ms, budget level %d"%[name,fps,intervals[int(intervals.size()*.95)],intervals[int(intervals.size()*.99)],ring_ms/n,acc/n,app.arena.budget_level])
+	previous_us=0
+	intervals.clear()
+	results[name]={"ms":(acc+ring_ms)/n,"draws":draws,"worst":worst,"at":worst_at}
+	ring_ms=0.
 	acc=0.0;n=0;draws=0.0;worst=0.0
 
 func _process(_dt):
 	frames+=1
+	# SubViewport is created in Main._ready, after SceneTree._initialize.
+	if frames==1 and app.ring_view:
+		RenderingServer.viewport_set_measure_render_time(app.ring_view.get_viewport_rid(),true)
 	begin_us=Time.get_ticks_usec()
 	var g=app.game
 	if frames>=60 and frames<180: sample()
@@ -76,7 +92,7 @@ func report():
 	for name in results:
 		var r=results[name]
 		var limit=BUDGET_FIGHT_MS if name=="fight" else BUDGET_MENU_MS
-		var good=r.ms<=limit and r.draws<=BUDGET_DRAWS and r.worst<=BUDGET_WORST_FRAME_MS
+		var good=r.ms>0 and r.ms<=limit and r.draws<=BUDGET_DRAWS and r.worst<=BUDGET_WORST_FRAME_MS
 		ok=ok and good
 		print("%s: avg GPU %.2f ms (budget %.1f), worst frame %.1f ms at frame %d (budget %.0f), peak draws %d (budget %d) %s"%[name,r.ms,limit,r.worst,r.at,BUDGET_WORST_FRAME_MS,r.draws,BUDGET_DRAWS,"PASS" if good else "FAIL"])
 	print("PERF ","PASS" if ok else "FAIL")

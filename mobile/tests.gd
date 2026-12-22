@@ -1034,7 +1034,32 @@ func outfit_tests():
 	check(hud.shop_angle>at,"orbit resumes")
 	hud.free()
 
+func mobile_render_tests():
+	var arena=preload("res://arena.gd")
+	var small=Vector2i(844,390)
+	check(arena.mobile_size(small,false,0).y>small.y,"supersample small HD screens")
+	check(arena.mobile_size(small,true,0)==small,"economy preserves small screens")
+	for size in [small,Vector2i(1688,780),Vector2i(3200,1440),Vector2i(720,1280)]:
+		for economy in [true,false]:
+			var last=INF
+			for level in 3:
+				var dims=arena.mobile_size(size,economy,level)
+				var pixels=dims.x*dims.y
+				check(pixels<last and pixels<=746000 and absf(dims.aspect()-size.aspect())<.005,"bounded phone target, same framing")
+				last=pixels
+	var scene=preload("res://boxing.glb").instantiate()
+	for i in 2:
+		var tag="P%dK2"%i
+		var body=scene.find_child(tag,true,false)
+		var parts={Ribbon=body.find_child("Ribbon"+tag,true,false)}
+		preload("res://gear.gd").tie_bandana(body,parts)
+		check(parts.Ribbon.position.z<-.4 and parts.Ribbon.get_parent()==parts.kerchief,"squash ties pivot at the back")
+		check(parts.Ribbon.material_override.albedo_texture==preload("res://paisley.svg"),"patterned cloth")
+		check(body.find_child("Ribbon"+tag,true,false)==null,"no old ribbon")
+	scene.free()
+
 func _initialize():
+	mobile_render_tests()
 	outfit_tests()
 	whirl_tests()
 	career_tests()

@@ -37,6 +37,8 @@ var stats_text=""
 var settings=ConfigFile.new()
 var vision=ColorRect.new()
 var smooth=ColorRect.new()   # FXAA over the 3D picture (smooth.gdshader)
+var ring_view:SubViewport
+var ring_image:TextureRect
 var vision_strength=0.0
 
 func _ready():
@@ -48,7 +50,26 @@ func _ready():
 	game.choose(1,1)
 	game.referee_enabled=arena.referee_enabled
 	sound.game=game
-	add_child(arena)
+	if arena.phone:
+		# Resolve directly into the game window. Reading hint_screen_texture here
+		# would copy an already upscaled screen, including millions of extra pixels.
+		ring_view=SubViewport.new()
+		ring_view.own_world_3d=true
+		ring_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+		ring_view.gui_disable_input=true
+		add_child(ring_view)
+		ring_view.add_child(arena)
+		ring_image=TextureRect.new()
+		ring_image.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		ring_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		ring_image.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+		ring_image.texture=ring_view.get_texture()
+		ring_image.material=ShaderMaterial.new()
+		ring_image.material.shader=preload("res://resolve.gdshader")
+		ring_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(ring_image)
+	else:
+		add_child(arena)
 	add_child(sound)
 	add_child(network)
 	network.status_changed.connect(online_status_changed)
@@ -63,6 +84,7 @@ func _ready():
 	smooth.material=ShaderMaterial.new()
 	smooth.material.shader=preload("res://smooth.gdshader")
 	smooth.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	smooth.visible=not arena.phone
 	add_child(smooth)
 	vision.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	vision.material=ShaderMaterial.new()
@@ -130,7 +152,12 @@ func bind_bout():
 	game.event.connect(arena.fx)
 
 func pace():
-	Engine.max_fps=30 if game.phase in ["intro","pause"] or (game.phase=="end" and game.end_t>7.0) else 60
+	var idle=game.phase in ["intro","pause"] or (game.phase=="end" and game.end_t>7.0)
+	Engine.max_fps=30 if idle else 60
+	# Don't wait for two independent 60 Hz clocks. Keep the software cap on
+	# high-refresh displays, or if the platform cannot report the refresh rate.
+	if not idle and arena.phone and DisplayServer.window_get_vsync_mode()==DisplayServer.VSYNC_ENABLED:
+		if absf(DisplayServer.screen_get_refresh_rate()-60.)<.6: Engine.max_fps=0
 
 func resized():
 	pad.clear()
@@ -515,9 +542,9 @@ func _process(dt):
 	# The frame-rate guard backs the HD extras off on a phone that cannot hold 60 fps,
 	# in a bout against the bot as well as online.
 	arena.online_budget(network.in_bout or not network.active,game.phase,dt)
-	# Filter the scene before drawing the HUD. Shed post-processing first on slower phones.
+	# Mobile reconstruction stays on at every quality level, before HUD and controls.
 	arena.set_covered_lobby(arena.warm_left==0 and arena.phone and game.phase=="intro" and flow_screen in ["mode","connect"])
-	smooth.visible=not arena.low and arena.budget_level==0 and not arena.covered_lobby
+	smooth.visible=not arena.phone and not arena.low and arena.budget_level==0
 	if game.phase!="pause":
 		# Shop items on your fighter; online the opponent's come with his pick.
 		if flow_screen!="shop": trying.clear()
