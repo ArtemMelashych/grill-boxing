@@ -13,3 +13,7 @@
 ## Разработка
 
 [Проект Godot 4.8 и сборки](https://github.com/ArtemMelashych/grill-boxing/tree/godot-mobile/mobile) находятся в ветке godot-mobile. Для обновления GitHub Pages выполните в корне main команду `node publish.cjs ПУТЬ_К_WEB_ЭКСПОРТУ`. Она копирует экспорт и добавляет поддержку запуска с домашнего экрана. Каталог src содержит исходники предыдущей версии. Запуск src/build.cjs заменит опубликованный HTML старой игрой.
+
+## Права
+
+© 2026 Artem Melashych. Все права защищены, подробности в файле [LICENSE](LICENSE). Лицензии сторонних библиотек лежат в папке [licenses](licenses).
